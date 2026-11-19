@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<fmxmlsnippet type="FMObjectList">
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>10/26/26: Update this child's ClientUser rows in place instead of deleting and recreating them. Deleting a row that an offline iPad had edited let MirrorSync bring it back as a duplicate auth.</Text></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>An rClient auth matches an existing row on staffId + service + start date. Only changed fields are written.</Text></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[Let ( ~r = ExecuteSQL ( "SELECT \"__ID\", \"userId\", \"methodId\", \"dateStart\" FROM \"ClientUser\" WHERE \"client_Id\" = ? ORDER BY \"zzCreationTimestamp\"" ; Char ( 9 ) ; ¶ ; $clientIdFM ) ; If ( Left ( ~r ; 1 ) = "?" ; "" ; ~r ) )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$existing</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$keep</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[0]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$i</Name></Step>
+<Step enable="True" id="71" name="Loop"><DisableStepCollapsed state="False"/><Restore state="False"/><FlushType value="Always"/></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[JSONGetElement_Valid ( $cstajson ; "[" & $i & "]" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$clientUser</Name></Step>
+<Step enable="True" id="72" name="Exit Loop If"><DisableStepCollapsed state="False"/><Calculation><![CDATA[IsEmpty ( $clientUser )]]></Calculation></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[JSONGetElement_Valid ( $clientUser ; "CPRCUID" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$methodId</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[JSONGetElement_Valid ( $clientUser ; "CSTFNAME" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$sCNameFirst</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[JSONGetElement_Valid ( $clientUser ; "NLENQNT" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$duration</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[JSONGetElement_Valid ( $clientUser ; "CSTFROLUID" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$methodAbbr</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[JSONGetElement_Valid ( $clientUser ; "CSTFUID" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$sCId</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[JSONGetElement_Valid ( $clientUser ; "DAUTEFFDT" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$dateStart</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[JSONGetElement_Valid ( $clientUser ; "DAUTEXPDT" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$dateEnd</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[JSONGetElement_Valid ( $clientUser ; "CFRQINFO" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$frequency</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[ExecuteSQL ( " select \"__ID\" from \"UserAccount\" where \"staffId\" = ? " ; "" ; "" ; $sCId )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$sCIdFM</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[GetValue ( ExecuteSQL ( " select \"listed\" from \"SessionType\" where \"export\" = ? " ; "" ; "" ; $methodId ) ; 1 )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$methodFM</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[Let ( ~key = $sCId & Char ( 9 ) & $methodId & Char ( 9 ) & $dateStart ;
+  While ( [ ~i = 0 ; ~n = ValueCount ( $existing ) ; ~out = "" ] ; ~i < ~n and IsEmpty ( ~out ) ; [
+    ~i = ~i + 1 ;
+    ~row = GetValue ( $existing ; ~i ) ;
+    ~tab = Position ( ~row ; Char ( 9 ) ; 1 ; 1 ) ;
+    ~id = Left ( ~row ; ~tab - 1 ) ;
+    ~out = If ( Exact ( Middle ( ~row ; ~tab + 1 ; Length ( ~row ) ) ; ~key ) and IsEmpty ( FilterValues ( $keep ; ~id ) ) ; ~id ; "" )
+  ] ; ~out )
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$cuId</Name></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[not IsEmpty ( $cuId )]]></Calculation></Step>
+<Step enable="True" id="28" name="Perform Find"><DisableStepCollapsed state="False"/><Restore state="True"/><Query><RequestRow operation="Include"><Criteria><Field table="ClientUser" id="0" name="__ID"/><Text>==$cuId</Text></Criteria></RequestRow></Query></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[Get ( FoundCount ) <> 1]]></Calculation></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$cuId</Name></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[IsEmpty ( $cuId )]]></Calculation></Step>
+<Step enable="True" id="7" name="New Record/Request"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="76" name="Set Field"><DisableStepCollapsed state="False"/><Calculation><![CDATA[$clientIdFM]]></Calculation><Field table="ClientUser" id="0" name="client_Id"/></Step>
+<Step enable="True" id="76" name="Set Field"><DisableStepCollapsed state="False"/><Calculation><![CDATA[$sCId]]></Calculation><Field table="ClientUser" id="0" name="userId"/></Step>
+<Step enable="True" id="76" name="Set Field"><DisableStepCollapsed state="False"/><Calculation><![CDATA[$methodId]]></Calculation><Field table="ClientUser" id="0" name="methodId"/></Step>
+<Step enable="True" id="76" name="Set Field"><DisableStepCollapsed state="False"/><Calculation><![CDATA[$dateStart]]></Calculation><Field table="ClientUser" id="0" name="dateStart"/></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[not Exact ( ClientUser::userFirstName ; $sCNameFirst )]]></Calculation></Step>
+<Step enable="True" id="76" name="Set Field"><DisableStepCollapsed state="False"/><Calculation><![CDATA[$sCNameFirst]]></Calculation><Field table="ClientUser" id="0" name="userFirstName"/></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[not Exact ( ClientUser::duration ; $duration )]]></Calculation></Step>
+<Step enable="True" id="76" name="Set Field"><DisableStepCollapsed state="False"/><Calculation><![CDATA[$duration]]></Calculation><Field table="ClientUser" id="0" name="duration"/></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[not Exact ( ClientUser::methodAbbr ; $methodAbbr )]]></Calculation></Step>
+<Step enable="True" id="76" name="Set Field"><DisableStepCollapsed state="False"/><Calculation><![CDATA[$methodAbbr]]></Calculation><Field table="ClientUser" id="0" name="methodAbbr"/></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[not Exact ( ClientUser::method ; $methodFM )]]></Calculation></Step>
+<Step enable="True" id="76" name="Set Field"><DisableStepCollapsed state="False"/><Calculation><![CDATA[$methodFM]]></Calculation><Field table="ClientUser" id="0" name="method"/></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[not Exact ( ClientUser::user_Id ; $sCIdFM )]]></Calculation></Step>
+<Step enable="True" id="76" name="Set Field"><DisableStepCollapsed state="False"/><Calculation><![CDATA[$sCIdFM]]></Calculation><Field table="ClientUser" id="0" name="user_Id"/></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[not Exact ( ClientUser::dateEnd ; $dateEnd )]]></Calculation></Step>
+<Step enable="True" id="76" name="Set Field"><DisableStepCollapsed state="False"/><Calculation><![CDATA[$dateEnd]]></Calculation><Field table="ClientUser" id="0" name="dateEnd"/></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[not Exact ( ClientUser::frequency ; $frequency )]]></Calculation></Step>
+<Step enable="True" id="76" name="Set Field"><DisableStepCollapsed state="False"/><Calculation><![CDATA[$frequency]]></Calculation><Field table="ClientUser" id="0" name="frequency"/></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="75" name="Commit Records/Requests"><NoInteract state="True"/><Option state="False"/><ESSForceCommit state="False"/><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[List ( $keep ; ClientUser::__ID )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$keep</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[$i + 1]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$i</Name></Step>
+<Step enable="True" id="73" name="End Loop"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>Delete rows rClient no longer lists, and any extra copy of an auth that was already matched.</Text></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[While ( [ ~i = 0 ; ~n = ValueCount ( $existing ) ; ~out = "" ] ; ~i < ~n ; [
+  ~i = ~i + 1 ;
+  ~row = GetValue ( $existing ; ~i ) ;
+  ~id = Left ( ~row ; Position ( ~row ; Char ( 9 ) ; 1 ; 1 ) - 1 ) ;
+  ~out = If ( IsEmpty ( ~id ) or not IsEmpty ( FilterValues ( $keep ; ~id ) ) ; ~out ; List ( ~out ; ~id ) )
+] ; ~out )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$drop</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[0]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$j</Name></Step>
+<Step enable="True" id="71" name="Loop"><DisableStepCollapsed state="False"/><Restore state="False"/><FlushType value="Always"/></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[$j + 1]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$j</Name></Step>
+<Step enable="True" id="72" name="Exit Loop If"><DisableStepCollapsed state="False"/><Calculation><![CDATA[$j > ValueCount ( $drop )]]></Calculation></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[GetValue ( $drop ; $j )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$dropId</Name></Step>
+<Step enable="True" id="28" name="Perform Find"><DisableStepCollapsed state="False"/><Restore state="True"/><Query><RequestRow operation="Include"><Criteria><Field table="ClientUser" id="0" name="__ID"/><Text>==$dropId</Text></Criteria></RequestRow></Query></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[Get ( FoundCount ) = 1]]></Calculation></Step>
+<Step enable="True" id="9" name="Delete Record/Request"><DisableStepCollapsed state="False"/><NoInteract state="True"/></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="73" name="End Loop"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>END update ClientUser in place</Text></Step>
+</fmxmlsnippet>

@@ -7,6 +7,22 @@
       @import "./src/style.css";
     </style>
     <title>EIS Kids Client</title>
+    <style id="eis-offline-success-style">
+#offlineDownloadSuccessModal[hidden]{display:none!important}
+#offlineDownloadSuccessModal:not([hidden]){display:flex;z-index:2100;padding:16px;box-sizing:border-box}
+#offlineDownloadSuccessModal .modal-content{width:100%;max-width:660px;max-height:90vh;display:flex;flex-direction:column}
+@supports(max-height:90dvh){#offlineDownloadSuccessModal .modal-content{max-height:90dvh}}
+#offlineDownloadSuccessModal .modal-header{flex-shrink:0}
+#offlineDownloadSuccessModal .modal-body{min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;font-size:18px;line-height:1.55;color:#334155}
+#offlineDownloadSuccessModal p{margin:0 0 18px}
+#offlineDownloadSuccessModal p:last-child{margin-bottom:0}
+#offlineDownloadSuccessModal .offline-sync-warning{padding:16px;border:1px solid #f0d58b;border-radius:10px;background:#fff7df;color:#705017}
+#offlineDownloadSuccessModal .offline-success-footer{flex-shrink:0;display:flex;justify-content:flex-end;padding:18px 28px calc(18px + env(safe-area-inset-bottom,0px));border-top:1px solid #e2e8f0;background:#fff}
+#offlineContinueBtn{min-height:48px;min-width:148px}
+#offlineContinueBtn:focus-visible{outline:3px solid #00577f;outline-offset:4px}
+#offlineContinueError{margin-top:18px!important;color:#9f2424;font-size:16px}
+@media(max-width:480px){#offlineDownloadSuccessModal .modal-header{padding:20px}#offlineDownloadSuccessModal .modal-body{padding:20px}#offlineDownloadSuccessModal .offline-success-footer{padding-left:20px;padding-right:20px}#offlineContinueBtn{width:100%}}
+</style>
   </head>
   <body>
     <div id="app">
@@ -22,7 +38,7 @@
         <div class="header-wrapper">
         <header class="header-section">
           <div class="header-content">
-            <h1>Client Management</h1>
+            <h1><span id="headerTitle">Client Management</span> <span id="offlineBadge" class="offline-badge" style="display:none">Offline</span> <span id="appVersionBadge" class="version-badge" title="App version" hidden></span></h1>
             <p class="header-subtitle">Manage clients and session notes</p>
           </div>
           <div class="header-buttons">
@@ -44,13 +60,15 @@
               </svg>
               Sync
             </button>
-            <button id="exportBtn" class="btn-search btn-export">
+            <div id="eis-export-pair">
+            <button id="offlineFileBtn" type="button" class="btn-search" hidden disabled aria-label="Download offline FileMaker file">
               <svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
                 <path d="M8 2V10M8 10L5 7M8 10L11 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
                 <path d="M3 12H13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
               </svg>
-              Export
+              Offline File
             </button>
+            </div>
             <button id="openSearchBtn" class="btn-search">
               <svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
                 <circle cx="6.5" cy="6.5" r="5" stroke="currentColor" stroke-width="2"/>
@@ -86,32 +104,100 @@
             </svg>
             User Accounts
           </button>
+          <!-- Admin tools (10/29/26): hidden until `me` says admin, see updateExportBtn -->
+          <div id="hamburgerAdminDivider" class="hamburger-menu-divider" style="display:none"></div>
+          <button id="exportBtn" type="button" class="hamburger-menu-item" style="display:none">
+            <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2v6h6"/><path d="M4 10V4a2 2 0 0 1 2-2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2"/><path d="M2 15h10"/><path d="m9 12 3 3-3 3"/></svg>
+            Export
+          </button>
+          <button id="childNotPresentReportBtn" type="button" class="hamburger-menu-item" style="display:none">
+            <svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="2" y="3" width="12" height="11" rx="1.5" stroke="currentColor" stroke-width="1.5"/>
+              <path d="M2 6.5H14M5 1.5V4M11 1.5V4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              <path d="M6 9L10 12.5M10 9L6 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+            Child Not Present Report
+          </button>
+          <!-- Unsigned Held Notes (11/9/26): admins on the server only, see updateExportBtn -->
+          <button id="unsignedHeldNotesBtn" type="button" class="hamburger-menu-item" style="display:none">
+            <svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M2 12.5C3.5 9 5 5 6.5 5C8 5 6.5 11 8 11C9 11 9.5 8.5 10.5 8.5C11.5 8.5 11.5 10.5 14 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M2 14.5H14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="1.5 2.5"/>
+            </svg>
+            Unsigned Held Notes
+          </button>
+          <!-- Reinstate Clients (11/4/26): admins on the server only, see updateExportBtn -->
+          <button id="reinstateClientsBtn" type="button" class="hamburger-menu-item" data-page="reinstate" style="display:none">
+            <svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M3 8a5 5 0 1 1 1.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              <path d="M2.5 4.5V8H6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            Reinstate Clients
+          </button>
         </nav>
         </div><!-- end header-wrapper -->
 
         <!-- Dashboard Page -->
         <div id="dashboardPage" class="page-content" style="display:none">
-          <div class="card dashboard-notes-card">
-            <div class="card-header">
-              <h2>
-                <svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="none" style="vertical-align:-2px;margin-right:6px">
-                  <path d="M3 2h7l3 3v9a1 1 0 01-1 1H3a1 1 0 01-1-1V3a1 1 0 011-1z" stroke="currentColor" stroke-width="2"/>
-                  <path d="M10 2v4h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                  <path d="M5 8H11M5 11H9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                </svg>
-                Recent Notes
-              </h2>
-            </div>
-            <div class="card-body">
-              <div id="dashboardNotesList" class="notes-list">
-                <div class="empty-state">
-                  <svg class="empty-icon" width="48" height="48" viewBox="0 0 48 48" fill="none">
-                    <rect x="10" y="8" width="28" height="32" rx="2" stroke="currentColor" stroke-width="2"/>
-                    <line x1="16" y1="16" x2="32" y2="16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-                    <line x1="16" y1="22" x2="28" y2="22" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-                    <line x1="16" y1="28" x2="32" y2="28" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <div class="dashboard-grid">
+            <!-- Clients -->
+            <div class="card dashboard-clients-card">
+              <div class="card-header">
+                <h2>
+                  <svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="none" style="vertical-align:-2px;margin-right:6px">
+                    <circle cx="8" cy="5" r="3" stroke="currentColor" stroke-width="2"/>
+                    <path d="M2 14c0-3.314 2.686-5 6-5s6 1.686 6 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
                   </svg>
-                  <p>Loading recent notes…</p>
+                  Clients
+                </h2>
+                <input type="search" id="dashboardClientSearch" class="dashboard-note-search dashboard-client-search" placeholder="Search client or interventionist" />
+              </div>
+              <div class="card-body">
+                <div id="dashboardClientsList" class="notes-list">
+                  <div class="empty-state"><p>Loading clients…</p></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Session Notes -->
+            <div class="card dashboard-notes-card">
+              <div class="card-header">
+                <h2>
+                  <svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="none" style="vertical-align:-2px;margin-right:6px">
+                    <path d="M3 2h7l3 3v9a1 1 0 01-1 1H3a1 1 0 01-1-1V3a1 1 0 011-1z" stroke="currentColor" stroke-width="2"/>
+                    <path d="M10 2v4h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                    <path d="M5 8H11M5 11H9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                  </svg>
+                  Session Notes
+                </h2>
+                <button type="button" id="dashboardNotesRefreshBtn" class="dashboard-refresh-btn" title="Refresh session notes">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M13 4.5A5.5 5.5 0 1 0 13.5 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M13.5 1.5V4.5H10.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                  <span>Refresh</span>
+                </button>
+              </div>
+              <div class="card-body">
+                <div id="supervisorQueue" class="supervisor-queue" hidden>
+                  <div class="dashboard-section-title">
+                    Awaiting your signature <span id="supervisorQueueCount" class="dashboard-count"></span>
+                  </div>
+                  <div id="supervisorQueueList" class="notes-list"></div>
+                </div>
+
+                <div class="dashboard-section-title" id="recentNotesTitle">Recent session notes</div>
+                <div class="dashboard-notes-toolbar">
+                  <div class="note-filter" role="group" aria-label="Filter session notes">
+                    <button type="button" class="note-filter-btn active" data-filter="all">All <span class="dashboard-count" data-count="all"></span></button>
+                    <button type="button" class="note-filter-btn" data-filter="open">Not completed <span class="dashboard-count" data-count="open"></span></button>
+                    <button type="button" class="note-filter-btn" data-filter="locked">Locked <span class="dashboard-count" data-count="locked"></span></button>
+                  </div>
+                  <input type="search" id="dashboardNoteSearch" class="dashboard-note-search" placeholder="Search client or interventionist" />
+                </div>
+                <div class="dashboard-notes-hint" id="dashboardNotesHint">Last 30 days, plus anything not yet completed.</div>
+                <div id="dashboardNotesList" class="notes-list">
+                  <div class="empty-state"><p>Loading session notes…</p></div>
                 </div>
               </div>
             </div>
@@ -125,13 +211,16 @@
           <!-- Child Details Card -->
           <div class="card details-card">
             <div class="card-header">
-              <h2>Client Information</h2>
-              <button id="deleteClientBtn" class="btn-delete" style="display:none">
-                <svg class="icon" width="14" height="14" viewBox="0 0 16 16" fill="none">
-                  <path d="M3 4h10M6 4V2h4v2M5 4v9a1 1 0 001 1h4a1 1 0 001-1V4" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-                Delete Client
-              </button>
+              <h2>Client Information <span id="clientStatusBadge" class="status-badge-inactive" style="display:none">Inactive</span></h2>
+              <div class="card-header-actions">
+                <button id="clientStatusBtn" class="btn-status" type="button" style="display:none">Mark Client Inactive</button>
+                <button id="deleteClientBtn" class="btn-delete" style="display:none">
+                  <svg class="icon" width="14" height="14" viewBox="0 0 16 16" fill="none">
+                    <path d="M3 4h10M6 4V2h4v2M5 4v9a1 1 0 001 1h4a1 1 0 001-1V4" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                  Delete Client
+                </button>
+              </div>
             </div>
             <div class="card-body">
               <div class="form-grid">
@@ -157,11 +246,9 @@
                 <option>Cumberland/Perry</option>
                 <option>Dauphin</option>
                 <option>Delaware</option>
+                <option>Franklin/Fulton</option>
                 <option>Lancaster</option>
-                <option>Lebanon</option>
-                <option>Schuylkill</option>
                 <option>Washington</option>
-                <option>Westmoreland</option>
                 <option>York/Adams</option>
               </select>
                 </div>
@@ -172,6 +259,10 @@
                 <div class="form-group">
                   <label for="serviceCoordinatorLastName">Service Coordinator Last Name</label>
                   <input type="text" id="serviceCoordinatorLastName" placeholder="Enter service coordinator last name" />
+                </div>
+                <div class="form-group">
+                  <label for="dob">Date of Birth</label>
+                  <input type="text" id="dob" readonly />
                 </div>
                 <div class="form-group">
                   <label for="ifspStartDate">IFSP Start Date</label>
@@ -190,25 +281,6 @@
                     <input type="text" id="addrState" class="addr-state" placeholder="ST" maxlength="2" />
                     <input type="text" id="addrZip" class="addr-zip" placeholder="ZIP" maxlength="10" inputmode="numeric" />
                   </div>
-                </div>
-                <div class="form-group form-group--full">
-                  <div class="family-members-header">
-                    <label>Family Members</label>
-                    <button type="button" id="addFamilyMemberBtn" class="btn btn-add family-member-add-btn">
-                      <svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
-                        <path d="M8 3V13M3 8H13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-                      </svg>
-                      Add Member
-                    </button>
-                  </div>
-                  <div class="family-member-cols">
-                    <span>Name</span>
-                    <span>Role</span>
-                    <span>Phone</span>
-                    <span>Email</span>
-                    <span></span>
-                  </div>
-                  <div id="familyMembersList" class="family-members-list"></div>
                 </div>
               </div>
 
@@ -246,6 +318,39 @@
 
           </div><!-- end right-column-stack -->
 
+          <!-- Family Members Card -->
+          <div class="card family-members-card span-full">
+            <div class="card-header">
+              <h2>
+                <svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="none" style="vertical-align:-2px;margin-right:6px">
+                  <circle cx="5" cy="5" r="2.5" stroke="currentColor" stroke-width="1.5"/>
+                  <circle cx="11" cy="5" r="2.5" stroke="currentColor" stroke-width="1.5"/>
+                  <path d="M1 13C1 11 2.5 10 5 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                  <path d="M15 13C15 11 13.5 10 11 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                  <path d="M8 13C8 11 9 10 10 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                </svg>
+                Family Members
+              </h2>
+              <button type="button" id="addFamilyMemberBtn" class="btn btn-add family-member-add-btn">
+                <svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                  <path d="M8 3V13M3 8H13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+                Add Member
+              </button>
+            </div>
+            <div class="card-body">
+              <div class="family-member-cols">
+                <span>Name</span>
+                <span>Role</span>
+                <span>Phone</span>
+                <span>Email</span>
+                <span class="family-member-col-center">Preferred</span>
+                <span></span>
+              </div>
+              <div id="familyMembersList" class="family-members-list"></div>
+            </div>
+          </div>
+
           <!-- Service Providers Card -->
           <div class="card service-providers-card span-full">
             <div class="card-header">
@@ -268,14 +373,15 @@
             </div>
             <div class="card-body">
               <div class="client-users-cols">
-                <span>Early Interventionist</span>
-                <span>Type of Service</span>
-                <span>Frequency</span>
-                <span>Duration</span>
-                <span>Auth Start</span>
-                <span>Auth End</span>
-                <span></span>
-                <span></span>
+                <span class="cuc-name">Early Interventionist</span>
+                <span class="cuc-code">Type of Service</span>
+                <span class="cuc-freq">Frequency</span>
+                <span class="cuc-dur">Duration</span>
+                <span class="cuc-start">Auth Start</span>
+                <span class="cuc-end">Auth End</span>
+                <span class="cuc-addnote"></span>
+                <span class="cuc-status">Status</span>
+                <span class="cuc-delete"></span>
               </div>
               <div id="clientUsersList" class="client-users-list"></div>
             </div>
@@ -329,6 +435,13 @@
           <div class="card notes-card span-full">
             <div class="card-header">
               <h2>Session Notes</h2>
+              <button type="button" id="clientNotesRefreshBtn" class="dashboard-refresh-btn" title="Reload this client's session notes">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M13 4.5A5.5 5.5 0 1 0 13.5 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                  <path d="M13.5 1.5V4.5H10.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span>Refresh</span>
+              </button>
             </div>
             <div class="card-body">
               <div id="sessionNotesList" class="notes-list">
@@ -348,6 +461,27 @@
         </div><!-- end clientsPage -->
 
         <!-- User Accounts Page -->
+        <!-- Reinstate Clients Page (11/4/26): admins only -->
+        <div id="reinstatePage" class="page-content" style="display:none">
+          <div class="main-content">
+            <div class="card notes-card">
+              <div class="card-header">
+                <div class="reinstate-tabs" role="tablist">
+                  <button id="reinstateTabInactive" type="button" class="reinstate-tab active" role="tab" data-tab="inactive">Inactive</button>
+                  <button id="reinstateTabDeleted" type="button" class="reinstate-tab" role="tab" data-tab="deleted">Deleted</button>
+                </div>
+              </div>
+              <div class="account-filter-row">
+                <input type="text" id="reinstateFilterInput" class="account-filter-input" placeholder="Filter by name or ID…" />
+              </div>
+              <div class="card-body">
+                <p id="reinstateNote" class="reinstate-note"></p>
+                <div id="reinstateList" class="notes-list"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div id="accountsPage" class="page-content" style="display:none">
           <div class="main-content">
             <!-- Accounts List Card -->
@@ -457,6 +591,32 @@
                     <input type="text" id="accountCredentials" placeholder="Enter credentials or title" />
                   </div>
                 </div>
+                <div class="form-group account-offline-group">
+                  <label class="toggle-switch-label" for="accountOfflineToggle">
+                    <span class="toggle-switch">
+                      <input type="checkbox" id="accountOfflineToggle" />
+                      <span class="toggle-switch-slider"></span>
+                    </span>
+                    Offline Account
+                  </label>
+                  <div class="form-group" id="accountOfflinePasswordGroup" style="display:none">
+                    <label for="accountOfflinePassword">Offline Password</label>
+                    <div class="password-input-wrapper">
+                      <input type="password" id="accountOfflinePassword" placeholder="Enter offline password" autocomplete="new-password" />
+                      <button type="button" class="password-toggle-btn" id="accountOfflinePasswordToggle" aria-label="Show password">
+                        <svg class="icon-eye" width="18" height="18" viewBox="0 0 16 16" fill="none">
+                          <path d="M1 8s2.7-5 7-5 7 5 7 5-2.7 5-7 5-7-5-7-5z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                          <circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.5"/>
+                        </svg>
+                        <svg class="icon-eye-off" width="18" height="18" viewBox="0 0 16 16" fill="none">
+                          <path d="M1 8s2.7-5 7-5 7 5 7 5-2.7 5-7 5-7-5-7-5z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                          <circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.5"/>
+                          <path d="M2 14L14 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
                 <div class="form-group account-status-group">
                   <label for="accountStatus">Status</label>
                   <select id="accountStatus" class="form-select">
@@ -506,7 +666,15 @@
               </label>
               <label class="export-type-label">
                 <input type="radio" name="exportType" value="payroll" />
-                Payroll Export
+                Payroll Export (All in Date Range)
+              </label>
+              <label class="export-type-label">
+                <input type="radio" name="exportType" value="payrollNew" />
+                Payroll Export (New Only)
+              </label>
+              <label class="export-type-label">
+                <input type="radio" name="exportType" value="voidedNotes" />
+                Voided Notes Report
               </label>
             </div>
             <div class="export-date-group">
@@ -616,5 +784,157 @@
   <input id="fmKeyboardFocusSink" type="text" aria-hidden="true"
     style="position:fixed;opacity:0;width:1px;height:1px;overflow:hidden;pointer-events:none;z-index:-9999;top:0;left:0;"
     tabindex="-1" autocomplete="off" />
+  <!-- EIS Offline File (added in FileMaker by another developer; ported from the live HTML 10/7/26) -->
+  <script id="eis-offline-download-bridge">
+window.EIS_OFFLINE_SCRIPTS_INSTALLED = true;
+/* EIS Offline File integration. Native scripts own eligibility and file operations. */
+(function (root) {
+  "use strict";
+  let button;
+  let dashboard;
+  let lastSequence = -1;
+  let awaitingNative = false;
+  let state = { show: false, busy: false };
+
+  function available() {
+    return root.EIS_OFFLINE_SCRIPTS_INSTALLED === true &&
+      !!(root.FileMaker && typeof root.FileMaker.PerformScript === "function");
+  }
+  function homeVisible() {
+    return !!dashboard && !dashboard.hidden &&
+      root.getComputedStyle(dashboard).display !== "none";
+  }
+  function render() {
+    if (!button) return;
+    const hide = !state.show || state.busy || awaitingNative || !available() || !homeVisible();
+    button.hidden = hide;
+    button.disabled = hide;
+  }
+  function invoke(task) {
+    if (!available()) return false;
+    try { root.FileMaker.PerformScript("Offline: Download", JSON.stringify({ task: task })); return true; }
+    catch (_) { return false; }
+  }
+  function refresh() {
+    state.show = false;
+    render();
+    if (!awaitingNative && homeVisible()) invoke("Refresh");
+  }
+  root.EIS_setOfflineDownloadState = function (json) {
+    let next;
+    try { next = typeof json === "string" ? JSON.parse(json) : json; }
+    catch (_) { state.show = false; render(); return false; }
+    if (!next || !Number.isSafeInteger(next.sequence) || next.sequence < 0 ||
+        typeof next.show !== "boolean" || typeof next.busy !== "boolean") {
+      state.show = false; render(); return false;
+    }
+    if (next.sequence <= lastSequence) return false;
+    lastSequence = next.sequence;
+    awaitingNative = false;
+    state = { show: next.show, busy: next.busy };
+    render();
+    return true;
+  };
+  function mount() {
+    if (button) return;
+    button = root.document.getElementById("offlineFileBtn");
+    dashboard = root.document.getElementById("dashboardPage");
+    if (!button || !dashboard) return;
+    button.addEventListener("click", function () {
+      if (!state.show || state.busy || awaitingNative || !available() || !homeVisible()) return;
+      awaitingNative = true;
+      render();
+      if (!invoke("Download")) {
+        awaitingNative = false;
+        state.show = false;
+        render();
+      }
+    });
+    let wasHome = homeVisible();
+    new root.MutationObserver(function () {
+      const isHome = homeVisible();
+      if (isHome && !wasHome) refresh();
+      else if (!isHome) { state.show = false; render(); }
+      wasHome = isHome;
+    }).observe(dashboard, { attributes: true, attributeFilter: ["style", "hidden"] });
+    render();
+    refresh();
+  }
+  root.EIS_refreshOfflineDownload = refresh;
+  root.EIS_mountOfflineDownload = mount;
+  if (root.document.readyState === "loading") {
+    root.document.addEventListener("DOMContentLoaded", mount, { once: true });
+  } else mount();
+})(window);
+
+</script><div id="offlineDownloadSuccessModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="offlineSuccessTitle" aria-describedby="offlineSuccessText" tabindex="-1" hidden>
+  <div class="modal-content">
+    <div class="modal-header"><h3 id="offlineSuccessTitle">Offline File</h3></div>
+    <div class="modal-body">
+      <div id="offlineSuccessText">
+        <p>The offline file has downloaded successfully.</p>
+        <p>Tap Continue to close this file and open the offline file.</p>
+        <p>You will be prompted to enter your offline credentials, and the initial sync will start. It will take several minutes to complete the sync.</p>
+        <p class="offline-sync-warning">Please do not leave the app in the middle of the sync.</p>
+      </div>
+      <p id="offlineContinueError" role="alert" hidden></p>
+    </div>
+    <div class="offline-success-footer"><button id="offlineContinueBtn" class="btn btn-primary" type="button">Continue</button></div>
+  </div>
+</div>
+<script id="eis-offline-success-script">
+(function (root) {
+  "use strict";
+  let modal, button, error, app, waiting = false;
+  const messages = {
+    unavailable: "Continue is unavailable. Return to the dashboard and try again.",
+    invalid_context: "The downloaded file could not be verified for this session. The hosted file has stayed open.",
+    missing_file: "The downloaded file could not be found or has changed. The hosted file has stayed open.",
+    open_failed: "The offline file did not open. If you canceled sign-in, tap Continue to try again.",
+    close_failed: "The offline file opened, but the hosted file could not close. Switch to the offline file to continue."
+  };
+  function ready() {
+    if (modal) return true;
+    modal = root.document.getElementById("offlineDownloadSuccessModal");
+    button = root.document.getElementById("offlineContinueBtn");
+    error = root.document.getElementById("offlineContinueError");
+    app = root.document.getElementById("app");
+    if (!modal || !button || !error) { modal = null; return false; }
+    button.addEventListener("click", function () {
+      if (modal.hidden || waiting) return;
+      if (root.EIS_OFFLINE_SCRIPTS_INSTALLED !== true || !root.FileMaker || typeof root.FileMaker.PerformScript !== "function") {
+        root.EIS_offlineContinueFailed("unavailable"); return;
+      }
+      waiting = true; button.disabled = true; button.textContent = "Opening…";
+      error.hidden = true; modal.setAttribute("aria-busy", "true");
+      try { root.FileMaker.PerformScript("Offline: Download", '{"task":"Continue"}'); }
+      catch (_) { root.EIS_offlineContinueFailed("unavailable"); }
+    });
+    modal.addEventListener("keydown", function (event) {
+      if (event.key === "Tab") { event.preventDefault(); (waiting ? modal : button).focus(); }
+      if (event.key === "Escape") event.preventDefault();
+    });
+    return true;
+  }
+  root.EIS_showOfflineDownloadSuccess = function () {
+    if (!ready() || !modal.hidden) return false;
+    waiting = false; button.disabled = false; button.textContent = "Continue";
+    error.hidden = true; modal.setAttribute("aria-busy", "false");
+    modal.hidden = false;
+    if (app) app.inert = true;
+    button.focus();
+    return true;
+  };
+  root.EIS_offlineContinueFailed = function (reason) {
+    if (!ready() || modal.hidden) return false;
+    waiting = false; button.disabled = false; button.textContent = "Continue";
+    modal.setAttribute("aria-busy", "false");
+    error.textContent = Object.prototype.hasOwnProperty.call(messages, reason) ? messages[reason] : messages.open_failed;
+    error.hidden = false; button.focus();
+    return true;
+  };
+})(window);
+
+</script>
   </body>
 </html>

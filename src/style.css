@@ -118,6 +118,22 @@ body {
   margin: 0;
 }
 
+.offline-badge {
+  display: inline-block;
+  vertical-align: middle;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  border-radius: 6px;
+  padding: 2px 9px;
+  margin-left: 10px;
+  position: relative;
+  top: -2px;
+}
+
 .header-buttons {
   position: relative;
   z-index: 1;
@@ -282,7 +298,8 @@ body {
 input[type="text"],
 input[type="tel"],
 input[type="date"],
-input[type="number"] {
+input[type="number"],
+input[type="password"] {
   width: 100%;
   padding: 12px 16px;
   border: 2px solid #e2e8f0;
@@ -298,7 +315,8 @@ input[type="number"] {
 input[type="text"]:hover,
 input[type="tel"]:hover,
 input[type="date"]:hover,
-input[type="number"]:hover {
+input[type="number"]:hover,
+input[type="password"]:hover {
   border-color: #cbd5e1;
   background-color: #fff;
 }
@@ -306,7 +324,8 @@ input[type="number"]:hover {
 input[type="text"]:focus,
 input[type="tel"]:focus,
 input[type="date"]:focus,
-input[type="number"]:focus {
+input[type="number"]:focus,
+input[type="password"]:focus {
   outline: none;
   border-color: #0077aa;
   background-color: #fff;
@@ -315,7 +334,8 @@ input[type="number"]:focus {
 
 input[type="text"]::placeholder,
 input[type="tel"]::placeholder,
-input[type="number"]::placeholder {
+input[type="number"]::placeholder,
+input[type="password"]::placeholder {
   color: #94a3b8;
 }
 
@@ -950,7 +970,9 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .client-users-cols {
   display: grid;
-  grid-template-columns: 2fr 1.5fr 1.5fr 0.75fr 1.25fr 1.25fr auto 32px;
+  grid-template-columns:
+    minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 0.75fr)
+    minmax(0, 1.25fr) minmax(0, 1.25fr) 132px 112px 32px;
   gap: 10px;
   padding: 0 4px 6px;
   border-bottom: 1px solid #e2e8f0;
@@ -973,9 +995,22 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .client-user-row {
   display: grid;
-  grid-template-columns: 2fr 1.5fr 1.5fr 0.75fr 1.25fr 1.25fr auto 32px;
+  grid-template-columns:
+    minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 0.75fr)
+    minmax(0, 1.25fr) minmax(0, 1.25fr) 132px 112px 32px;
   gap: 10px;
   align-items: center;
+}
+
+.client-users-cols > *,
+.client-user-row > * {
+  min-width: 0;
+}
+
+/* The Add Note track is a fixed width so the header and the data row agree
+   on it; keep the label on one line so the row height stays even. */
+.cu-add-note-btn {
+  white-space: nowrap;
 }
 
 .cu-input {
@@ -1025,17 +1060,6 @@ select.cu-input {
 }
 
 /* ===== Family Members Widget ===== */
-.family-members-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
-
-.family-members-header label {
-  margin-bottom: 0;
-}
-
 .family-member-add-btn {
   padding: 6px 14px;
   font-size: 13px;
@@ -1043,7 +1067,8 @@ select.cu-input {
 
 .family-member-cols {
   display: grid;
-  grid-template-columns: 2fr 1.5fr 1.5fr 2fr 32px;
+  grid-template-columns:
+    minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 2fr) 60px 32px;
   gap: 8px;
   padding: 0 4px 4px;
 }
@@ -1056,6 +1081,10 @@ select.cu-input {
   letter-spacing: 0.5px;
 }
 
+.family-member-col-center {
+  text-align: center;
+}
+
 .family-members-list {
   display: flex;
   flex-direction: column;
@@ -1064,9 +1093,27 @@ select.cu-input {
 
 .family-member-row {
   display: grid;
-  grid-template-columns: 2fr 1.5fr 1.5fr 2fr 32px;
+  grid-template-columns:
+    minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 2fr) 60px 32px;
   gap: 8px;
   align-items: center;
+}
+
+.family-member-cols > *,
+.family-member-row > * {
+  min-width: 0;
+}
+
+.family-member-preferred-toggle {
+  justify-self: center;
+}
+
+.family-member-preferred-by {
+  grid-column: 1 / -1;
+  margin-top: -2px;
+  padding-left: 4px;
+  font-size: 12px;
+  color: #64748b;
 }
 
 .fm-input {
@@ -1106,9 +1153,15 @@ select.cu-input {
 }
 
 /* ===== Address Sub-grid ===== */
+/* The address block needs the full width of the form grid; sharing a
+   half-width column squeezes ST down to a couple of usable pixels. */
+.details-card .form-grid > .form-group:last-child {
+  grid-column: 1 / -1;
+}
+
 .addr-grid {
   display: grid;
-  grid-template-columns: 2fr 1fr 80px;
+  grid-template-columns: minmax(0, 3fr) 72px 110px;
   gap: 8px;
 }
 
@@ -1361,6 +1414,12 @@ select.cu-input {
   color: #fff;
 }
 
+.hamburger-menu-divider {
+  height: 1px;
+  margin: 4px 8px;
+  background: #e2e8f0;
+}
+
 /* ===== Page Content ===== */
 .page-content {
   display: flex;
@@ -1401,6 +1460,110 @@ select.cu-input {
 
 .account-status-group {
   margin-bottom: 24px;
+}
+
+.account-offline-group {
+  margin-bottom: 24px;
+}
+
+.toggle-switch-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-weight: 600;
+  color: #334155;
+  width: fit-content;
+}
+
+.toggle-switch {
+  position: relative;
+  display: inline-block;
+  width: 42px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.toggle-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.toggle-switch-slider {
+  position: absolute;
+  inset: 0;
+  background-color: #cbd5e1;
+  border-radius: 999px;
+  transition: background-color 0.2s ease;
+}
+
+.toggle-switch-slider::before {
+  content: '';
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  left: 3px;
+  top: 3px;
+  background-color: #fff;
+  border-radius: 50%;
+  transition: transform 0.2s ease;
+}
+
+.toggle-switch input:checked + .toggle-switch-slider {
+  background-color: #0077aa;
+}
+
+.toggle-switch input:checked + .toggle-switch-slider::before {
+  transform: translateX(18px);
+}
+
+#accountOfflinePasswordGroup {
+  margin-top: 16px;
+}
+
+.password-input-wrapper {
+  position: relative;
+}
+
+.password-input-wrapper input[type="password"],
+.password-input-wrapper input[type="text"] {
+  padding-right: 44px;
+}
+
+.password-toggle-btn {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: none;
+  background: none;
+  color: #94a3b8;
+  cursor: pointer;
+  border-radius: 8px;
+  transition: color 0.2s ease, background-color 0.2s ease;
+}
+
+.password-toggle-btn:hover {
+  color: #475569;
+  background-color: #e2e8f0;
+}
+
+.password-toggle-btn .icon-eye-off {
+  display: none;
+}
+
+.password-toggle-btn.showing .icon-eye {
+  display: none;
+}
+
+.password-toggle-btn.showing .icon-eye-off {
+  display: block;
 }
 
 /* ===== Role Multi-Select ===== */
@@ -1628,14 +1791,85 @@ select.cu-input {
   color: #64748b;
 }
 
+/* iOS sizes input[type="date"] from the native control, so width:100% is
+   ignored and the field spills over whatever sits next to it (measured on
+   iPad: 271px rendered in a 236px cell). Dropping the native appearance lets
+   it shrink. Scoped to touch pointers so desktop keeps its picker icon. */
+@media (hover: none) and (pointer: coarse) {
+  input[type="date"] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+  }
+
+  /* With the native control gone an EMPTY date field has no value box, so it
+     collapses to padding + border and sits shorter than its neighbours.
+     Reserve a line box in the value container; em keeps it in step with
+     whatever font-size the field inherits. */
+  input[type="date"]::-webkit-date-and-time-value {
+    min-height: 1.15em;
+    text-align: left;
+  }
+}
+
 /* ===== Responsive Design ===== */
+
+/* iPad landscape reports 1080-1366 CSS px, iPad portrait reports 810-1024.
+   The eight-column provider row does not fit in either, so its reflow runs
+   up to 1366; the two-column page layout still only collapses at 1024. */
+@media (max-width: 1366px) {
+  /* Wrap duration/auth start/auth end onto a second line so fields stay legible on iPad */
+  .client-users-cols,
+  .client-user-row {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1.2fr) 132px 32px;
+    grid-template-areas:
+      "name code freq addnote delete"
+      "dur  start end  status  delete";
+    row-gap: 6px;
+  }
+
+  .client-user-row {
+    padding-bottom: 10px;
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  .client-users-list .client-user-row:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  .cuc-name, [data-cu-field="userId"] { grid-area: name; }
+  .cuc-code, [data-cu-field="methodAbbr"] { grid-area: code; }
+  .cuc-freq, [data-cu-field="frequency"] { grid-area: freq; }
+  .cuc-dur, [data-cu-field="duration"] { grid-area: dur; }
+  .cuc-start, [data-cu-field="dateStart"] { grid-area: start; }
+  .cuc-end, [data-cu-field="dateEnd"] { grid-area: end; }
+  .cuc-addnote, .cu-add-note-btn { grid-area: addnote; align-self: center; }
+  .cuc-delete, .cu-delete-btn { grid-area: delete; align-self: center; }
+  .cuc-status, .cu-status { grid-area: status; align-self: center; }
+
+  /* iOS WebKit will not shrink input[type="date"] below its intrinsic width;
+     past that point the rendered date spills over the next control. */
+  .client-user-row input[type="date"] {
+    min-width: 0;
+    font-size: 13px;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+}
+
 @media (max-width: 1024px) {
   .main-content {
     grid-template-columns: 1fr;
   }
-  
+
   .form-grid {
     grid-template-columns: 1fr;
+  }
+
+  /* span 2 would conjure a phantom second column once the grid is 1fr */
+  .form-group--full {
+    grid-column: 1 / -1;
   }
 }
 
@@ -1788,4 +2022,432 @@ select.cu-input {
 
 .btn-note-action--secondary:hover {
   background: #e2e8f0;
+}
+
+/* ===== Session Note list badges ===== */
+/* .note-status was being rendered with no rule at all, so it read as plain
+   body text next to the date. */
+.note-status,
+.note-session-status {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+}
+
+/* Session status - Held / Cancelled / No Show */
+.note-session-status {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+/* Note status - Draft / Final */
+.note-status {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.note-status--draft {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.note-status--final {
+  background: #dcfce7;
+  color: #166534;
+}
+
+/* Revisions - a voided original stays in the list, struck through */
+.note-status--void {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.note-revision {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+.note-item--void .note-date,
+.note-item--void .note-content {
+  text-decoration: line-through;
+  color: #94a3b8;
+}
+
+/* ===== Dashboard: Clients + Session Notes (9/16/26) ===== */
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .dashboard-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Half-width card - two columns of names read better than three */
+.dashboard-clients-card .client-list-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.dashboard-clients-card .card-header {
+  gap: 16px;
+}
+
+.dashboard-client-search {
+  flex: 0 1 280px;
+  background: #fff;
+}
+
+/* Header stacks on narrow screens - stop the flex-basis becoming a height */
+@media (max-width: 768px) {
+  .dashboard-client-search {
+    flex: none;
+    width: 100%;
+  }
+}
+
+/* Interventionist that matched the search, under the client's name */
+.client-list-via {
+  display: block;
+  font-size: 11px;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dashboard-section-title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #475569;
+  margin: 0 0 8px 0;
+}
+
+.dashboard-count {
+  font-weight: 600;
+  color: #64748b;
+}
+
+.supervisor-queue {
+  background: #fff8e1;
+  border: 1px solid #f0c36d;
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 18px;
+}
+
+.supervisor-queue[hidden] {
+  display: none;
+}
+
+.supervisor-queue .dashboard-section-title {
+  color: #92400e;
+}
+
+.dashboard-empty {
+  font-size: 13px;
+  color: #64748b;
+  font-style: italic;
+  padding: 4px 2px;
+}
+
+.dashboard-notes-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.note-filter {
+  display: inline-flex;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.note-filter-btn {
+  background: #fff;
+  border: none;
+  border-right: 1px solid #cbd5e1;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-family: inherit;
+  color: #334155;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.note-filter-btn:last-child {
+  border-right: none;
+}
+
+.note-filter-btn.active {
+  background: #0077aa;
+  color: #fff;
+}
+
+.note-filter-btn.active .dashboard-count {
+  color: #e0f2fe;
+}
+
+.dashboard-note-search {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-family: inherit;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+}
+
+.dashboard-notes-hint {
+  font-size: 12px;
+  color: #94a3b8;
+  margin-bottom: 10px;
+}
+
+.dashboard-note-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.note-status--supervisor {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+/* ===== App version badge (MirrorSync::DatabaseVersion) ===== */
+.version-badge {
+  display: inline-block;
+  vertical-align: middle;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 6px;
+  padding: 1px 8px;
+  margin-left: 8px;
+  position: relative;
+  top: -2px;
+}
+
+.version-badge[hidden] {
+  display: none;
+}
+
+/* ===== Dashboard: session notes refresh ===== */
+.dashboard-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: #fff;
+  color: #0077aa;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.dashboard-refresh-btn:hover {
+  background: #e8f4fa;
+  border-color: #0077aa;
+}
+
+.dashboard-refresh-btn:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.dashboard-refresh-btn.is-loading svg {
+  animation: loadingSpin 0.8s linear infinite;
+}
+
+/* ===== Family email badges (9/23/26) ===== */
+.note-status--sent {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.note-status--sending {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.note-status--email-failed {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.note-status--no-email {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+/* Accounts page: fields only an Admin can change (10/2/26) */
+#accountsPage input:disabled,
+#accountsPage .form-select:disabled {
+  background: #f1f5f9;
+  color: #64748b;
+  cursor: not-allowed;
+}
+
+.role-multiselect.is-disabled .role-multiselect-control {
+  background: #f1f5f9;
+  cursor: not-allowed;
+}
+
+.role-multiselect.is-disabled .role-chevron {
+  display: none;
+}
+
+/* EIS Offline File approved toolbar addition */
+#eis-export-pair{display:flex;gap:12px;justify-content:center;align-items:center}
+#offlineFileBtn{padding:12px 14px;white-space:nowrap}
+#offlineFileBtn[hidden]{display:none!important}
+@media(max-width:768px){#eis-export-pair .btn-search{width:auto}#eis-export-pair:has(#offlineFileBtn[hidden]) #exportBtn{width:100%}}
+@media(max-width:340px){#eis-export-pair .btn-search{padding:12px 14px}}
+
+/* ===== Active / inactive status (10/21/26) ===== */
+.card-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Same size as .btn-delete beside it, in neutral colours */
+.btn-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-status:hover {
+  background: #e2e8f0;
+  border-color: #cbd5e1;
+}
+
+.card-header h2 .status-badge-inactive {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.cu-status {
+  display: flex;
+  justify-content: center;
+}
+
+.cu-status-btn {
+  width: 100%;
+  padding: 6px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* A finished service stays on the record, dimmed; its status button stays readable */
+.client-user-row.is-inactive > :not(.cu-status) {
+  opacity: 0.5;
+}
+
+.client-list-item.is-inactive {
+  color: #64748b;
+}
+
+.client-list-inactive {
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 20px;
+  font-size: 10px;
+  font-weight: 600;
+  background: #f1f5f9;
+  color: #64748b;
+  vertical-align: middle;
+}
+
+/* Date of Birth comes from rClient and can't be edited here */
+#dob[readonly] {
+  background: #f3f4f6;
+  cursor: default;
+}
+
+/* Reinstate Clients page (11/4/26) */
+.reinstate-tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.reinstate-tab {
+  padding: 6px 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 20px;
+  background: #fff;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.reinstate-tab.active {
+  background: #0077aa;
+  border-color: #0077aa;
+  color: #fff;
+}
+
+.reinstate-note {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.reinstate-item {
+  background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #0077aa;
+  border-radius: 12px;
+  padding: 14px 20px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.reinstate-item .account-item-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.reinstate-item-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
 }

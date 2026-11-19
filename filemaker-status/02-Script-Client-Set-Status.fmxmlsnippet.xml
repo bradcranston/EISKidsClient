@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<fmxmlsnippet type="FMObjectList">
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>Description: Mark a child, or one service on a child, Active or Inactive. Called from the Client page.</Text></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>Param: { mode: "service" | "client", clientId, serviceKey (service mode), status: "Active" | "Inactive" }</Text></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>Rules: admins can change anything. Anyone else can only mark their OWN service Inactive. Only admins reactivate.</Text></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>When the last active service goes Inactive the child goes Inactive too. Reactivating a service reactivates the child.</Text></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>Runs with full access so the caller can still write the record after taking themselves out of xuserIds. Get ( AccountPrivilegeSetName ) is [Full Access] here, so the caller is identified from UserAccount::username = Get ( AccountName ), same as Manage: UserAccount.</Text></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>Calls clientStatusUpdated in the web viewer with { ok, clientId, visible, message }.</Text></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>#####################</Text></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>Creation Date: 10/21/26  By: bc</Text></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>#####################</Text></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/></Step>
+<Step enable="True" id="86" name="Set Error Capture"><DisableStepCollapsed state="False"/><Set state="True"/></Step>
+<Step enable="True" id="85" name="Allow User Abort"><DisableStepCollapsed state="False"/><Set state="False"/></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>------------------------------  Set Variables  ------------------------------</Text></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[Get ( ScriptParameter )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$param</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[JSONGetElement ( $param ; "mode" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$mode</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[JSONGetElement ( $param ; "clientId" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$id</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[JSONGetElement ( $param ; "serviceKey" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$serviceKey</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[If ( JSONGetElement ( $param ; "status" ) = "Inactive" ; "Inactive" ; "Active" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$newStatus</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[Let ( [ ~r = ExecuteSQL ( "SELECT \"role\" FROM \"UserAccount\" WHERE \"username\" = ?" ; "" ; "" ; Get ( AccountName ) ) ; ~l = JSONListValues ( ~r ; "" ) ] ; If ( Left ( ~l ; 1 ) = "?" ; ~r ; ~l ) )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$meRoles</Name></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>The FileMaker "Admin" account has no UserAccount row; keep it able to do everything.</Text></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[not IsEmpty ( FilterValues ( $meRoles ; "Admin" ) ) or Exact ( Get ( AccountName ) ; "Admin" )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$isAdmin</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[Let ( ~s = ExecuteSQL ( "SELECT \"staffId\" FROM \"UserAccount\" WHERE \"username\" = ?" ; "" ; "" ; Get ( AccountName ) ) ; If ( Left ( ~s ; 1 ) = "?" or ValueCount ( ~s ) <> 1 ; "" ; GetValue ( ~s ; 1 ) ) )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$meStaffId</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[False]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$ok</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[False]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$visible</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$message</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[""]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$log</Name></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/></Step>
+<Step enable="True" id="122" name="New Window"><DisableStepCollapsed state="False"/><LayoutDestination value="SelectedLayout"/><DistanceFromTop><Calculation><![CDATA[0]]></Calculation></DistanceFromTop><NewWndStyles DimParentWindow="No" Toolbars="No" MenuBar="No" Style="Card" Close="Yes" Minimize="No" Maximize="No" Resize="No" Styles="3221291024"/><Layout id="9" name="Client - Processing"/></Step>
+<Step enable="True" id="28" name="Perform Find"><DisableStepCollapsed state="False"/><Restore state="True"/><Query><RequestRow operation="Include"><Criteria><Field table="Client" id="1" name="__ID"/><Text>$id</Text></Criteria></RequestRow></Query></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[Get ( LastError )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$findError</Name></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[IsEmpty ( $id ) or $findError <> 0 or Get ( FoundCount ) <> 1]]></Calculation></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA["This child's record could not be found."]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$message</Name></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/></Step>
+<Step enable="True" id="125" name="Else If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[$mode = "service"]]></Calculation></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[Let ( [
+  ~rows = ExecuteSQL ( "SELECT \"userId\", \"method\", \"methodAbbr\" FROM \"ClientUser\" WHERE \"client_Id\" = ?" ; Char ( 9 ) ; "" ; $id ) ;
+  ~rows = If ( Left ( ~rows ; 1 ) = "?" ; "" ; ~rows )
+] ;
+  While ( [ ~i = 0 ; ~n = ValueCount ( ~rows ) ; ~out = "" ] ; ~i < ~n ; [
+    ~i = ~i + 1 ;
+    ~f = Substitute ( GetValue ( ~rows ; ~i ) ; Char ( 9 ) ; ¶ ) ;
+    ~id = GetValue ( ~f ; 1 ) ;
+    ~out = If ( IsEmpty ( ~id ) ; ~out ; List ( ~out ; ~id & "|" & If ( IsEmpty ( GetValue ( ~f ; 2 ) ) ; GetValue ( ~f ; 3 ) ; GetValue ( ~f ; 2 ) ) ) )
+  ] ; ~out )
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$keys</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[GetValue ( Substitute ( $serviceKey ; "|" ; ¶ ) ; 1 )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$ownerStaffId</Name></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[IsEmpty ( $serviceKey ) or IsEmpty ( FilterValues ( $keys ; $serviceKey ) )]]></Calculation></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA["That service is no longer on this child's record. Reopen the child and try again."]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$message</Name></Step>
+<Step enable="True" id="125" name="Else If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[not $isAdmin and $newStatus = "Active"]]></Calculation></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA["Only an admin can reactivate a service."]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$message</Name></Step>
+<Step enable="True" id="125" name="Else If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[not $isAdmin and ( IsEmpty ( $meStaffId ) or not Exact ( $ownerStaffId ; $meStaffId ) )]]></Calculation></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA["You can only mark your own service inactive."]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$message</Name></Step>
+<Step enable="True" id="69" name="Else"><DisableStepCollapsed state="False"/><Restore state="False"/></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[While ( [ ~i = 0 ; ~n = ValueCount ( Client::inactiveServices ) ; ~out = "" ] ; ~i < ~n ; [ ~i = ~i + 1 ; ~v = GetValue ( Client::inactiveServices ; ~i ) ; ~out = If ( IsEmpty ( ~v ) or Exact ( ~v ; $serviceKey ) ; ~out ; List ( ~out ; ~v ) ) ] ; ~out )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$inactive</Name></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[$newStatus = "Inactive"]]></Calculation></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[List ( $inactive ; $serviceKey )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$inactive</Name></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="76" name="Set Field"><DisableStepCollapsed state="False"/><Calculation><![CDATA[$inactive]]></Calculation><Field table="Client" id="0" name="inactiveServices"/></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA["Service " & $serviceKey & " marked " & $newStatus]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$log</Name></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>Roll up: no active services left means the child is inactive; bringing a service back means the child is active.</Text></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[$newStatus = "Inactive" and ValueCount ( FilterValues ( $keys ; $inactive ) ) = ValueCount ( $keys ) and Client::status <> "Inactive"]]></Calculation></Step>
+<Step enable="True" id="76" name="Set Field"><DisableStepCollapsed state="False"/><Calculation><![CDATA["Inactive"]]></Calculation><Field table="Client" id="0" name="status"/></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[$log & "; no active services left, child marked Inactive"]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$log</Name></Step>
+<Step enable="True" id="125" name="Else If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[$newStatus = "Active" and Client::status = "Inactive"]]></Calculation></Step>
+<Step enable="True" id="76" name="Set Field"><DisableStepCollapsed state="False"/><Calculation><![CDATA["Active"]]></Calculation><Field table="Client" id="0" name="status"/></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[$log & "; child marked Active"]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$log</Name></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[True]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$ok</Name></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/></Step>
+<Step enable="True" id="125" name="Else If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[$mode = "client"]]></Calculation></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[not $isAdmin]]></Calculation></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA["Only an admin can change a child's status."]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$message</Name></Step>
+<Step enable="True" id="69" name="Else"><DisableStepCollapsed state="False"/><Restore state="False"/></Step>
+<Step enable="True" id="76" name="Set Field"><DisableStepCollapsed state="False"/><Calculation><![CDATA[$newStatus]]></Calculation><Field table="Client" id="0" name="status"/></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA["Child marked " & $newStatus]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$log</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[True]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$ok</Name></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>A child made Active with every service still Inactive is visible to nobody but admins - say so.</Text></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[Let ( [
+  ~rows = ExecuteSQL ( "SELECT \"userId\", \"method\", \"methodAbbr\" FROM \"ClientUser\" WHERE \"client_Id\" = ?" ; Char ( 9 ) ; "" ; $id ) ;
+  ~rows = If ( Left ( ~rows ; 1 ) = "?" ; "" ; ~rows )
+] ;
+  While ( [ ~i = 0 ; ~n = ValueCount ( ~rows ) ; ~out = "" ] ; ~i < ~n ; [
+    ~i = ~i + 1 ;
+    ~f = Substitute ( GetValue ( ~rows ; ~i ) ; Char ( 9 ) ; ¶ ) ;
+    ~id = GetValue ( ~f ; 1 ) ;
+    ~out = If ( IsEmpty ( ~id ) ; ~out ; List ( ~out ; ~id & "|" & If ( IsEmpty ( GetValue ( ~f ; 2 ) ) ; GetValue ( ~f ; 3 ) ; GetValue ( ~f ; 2 ) ) ) )
+  ] ; ~out )
+)]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$keys</Name></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[$newStatus = "Active" and ValueCount ( $keys ) > 0 and ValueCount ( FilterValues ( $keys ; Client::inactiveServices ) ) = ValueCount ( $keys )]]></Calculation></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA["The child is Active again, but all of their services are still inactive, so no interventionist can see them yet. Reactivate the services that should continue."]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$message</Name></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/></Step>
+<Step enable="True" id="69" name="Else"><DisableStepCollapsed state="False"/><Restore state="False"/></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA["Unknown status request."]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$message</Name></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[$ok]]></Calculation></Step>
+<Step enable="True" id="76" name="Set Field"><DisableStepCollapsed state="False"/><Calculation><![CDATA[List ( GetAsText ( Get ( CurrentTimestamp ) ) & " | " & Get ( AccountName ) & " | " & $log ; Client::statusLog )]]></Calculation><Field table="Client" id="0" name="statusLog"/></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>Rebuild who can see this child now, rather than waiting for Update Records For Security.</Text></Step>
+<Step enable="True" id="76" name="Set Field"><DisableStepCollapsed state="False"/><Calculation><![CDATA[Let ( [
+  ~inactive = Client::inactiveServices ;
+  ~rows = ExecuteSQL ( "SELECT \"userId\", \"method\", \"methodAbbr\" FROM \"ClientUser\" WHERE \"client_Id\" = ?" ; Char ( 9 ) ; "" ; Client::__ID ) ;
+  ~rows = If ( Left ( ~rows ; 1 ) = "?" ; "" ; ~rows )
+] ;
+  If ( Client::status = "Inactive" ; "" ;
+    While ( [ ~i = 0 ; ~n = ValueCount ( ~rows ) ; ~out = "" ] ; ~i < ~n ; [
+      ~i = ~i + 1 ;
+      ~f = Substitute ( GetValue ( ~rows ; ~i ) ; Char ( 9 ) ; ¶ ) ;
+      ~id = GetValue ( ~f ; 1 ) ;
+      ~key = ~id & "|" & If ( IsEmpty ( GetValue ( ~f ; 2 ) ) ; GetValue ( ~f ; 3 ) ; GetValue ( ~f ; 2 ) ) ;
+      ~out = If ( IsEmpty ( ~id ) or not IsEmpty ( FilterValues ( ~inactive ; ~key ) ) ; ~out ; List ( ~out ; ~id ) )
+    ] ; ~out )
+  )
+)]]></Calculation><Field table="Client" id="47" name="xuserIds"/></Step>
+<Step enable="True" id="75" name="Commit Records/Requests"><NoInteract state="True"/><Option state="False"/><ESSForceCommit state="False"/><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[Get ( LastError )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$commitError</Name></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[$commitError <> 0]]></Calculation></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[False]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$ok</Name></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA["The change could not be saved (FileMaker error " & $commitError & "). Try again, or ask an admin."]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$message</Name></Step>
+<Step enable="True" id="69" name="Else"><DisableStepCollapsed state="False"/><Restore state="False"/></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[$isAdmin or not IsEmpty ( FilterValues ( Client::xuserIds ; $meStaffId ) )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$visible</Name></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/></Step>
+<Step enable="True" id="121" name="Close Window"><DisableStepCollapsed state="False"/><LimitToWindowsOfCurrentFile state="True"/><Window value="Current"/></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/></Step>
+<Step enable="True" id="141" name="Set Variable"><DisableStepCollapsed state="False"/><Value><Calculation><![CDATA[JSONSetElement ( "" ; [ "ok" ; $ok ; JSONBoolean ] ; [ "clientId" ; $id ; JSONString ] ; [ "visible" ; $visible ; JSONBoolean ] ; [ "message" ; $message ; JSONString ] )]]></Calculation></Value><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition><Name>$result</Name></Step>
+<Step enable="True" id="175" name="Perform JavaScript in Web Viewer"><DisableStepCollapsed state="False"/><ObjectName><Calculation><![CDATA["web"]]></Calculation></ObjectName><FunctionName><Calculation><![CDATA["clientStatusUpdated"]]></Calculation></FunctionName><Parameters Count="1"><P><Calculation><![CDATA[$result]]></Calculation></P></Parameters></Step>
+<Step enable="True" id="145" name="Go to Object"><DisableStepCollapsed state="False"/><ObjectName><Calculation><![CDATA["web"]]></Calculation></ObjectName><Repetition><Calculation><![CDATA[1]]></Calculation></Repetition></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>END Client: Set Status</Text></Step>
+</fmxmlsnippet>

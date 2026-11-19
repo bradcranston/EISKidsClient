@@ -13,18 +13,37 @@ let currentFamilyMembers = [];
 let currentClientUsers = [];
 let currentUserList = [];
 let allAccounts = [];
+// Who is looking at the Accounts page, sent by Manage: UserAccount getAll (10/2/26).
+// null until FileMaker says otherwise - treated as admin so an older script
+// still gets the full page. The script enforces the real rules either way.
+let accountsMe = null;
+// Every CF/COTA Supervisor, for the supervisor dropdowns. Non-admins no longer
+// get the full account list, so allAccounts can't be used for this.
+let accountSupervisors = [];
 let previousPage = null;
 // Record-level back navigation
 let previousAccount = null;       // last account viewed before current one
 let previousChildData = null;     // raw data of last client viewed before current one
 let lastRenderedChildRawData = null; // raw data from most recent renderInterface call
 let suppressHistoryOnce = false;  // prevents switchPage from recording history on restore
+let isOfflineMode = false;        // set by loadClientList; the Sync button only shows offline
 // When true, the next renderInterface call will not populate address fields.
 let suppressRenderAfterNewClient = false;
 // When true, we recently requested a New Client and should ignore
 // FileMaker's immediate "new client" response that may contain
 // stale address values.
 let isCreatingNewClient = false;
+
+// crypto.randomUUID() requires a secure context and is unavailable in FileMaker's WebView on Windows
+function generateUUID() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = Math.random() * 16 | 0;
+    return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+  });
+}
 
 function splitNameParts(fullName) {
   const trimmed = (fullName || '').trim();
@@ -72,6 +91,15 @@ function getStoredServiceCoordinatorValues(child) {
   };
 }
 
+// Values rendered into innerHTML below come from FileMaker fields.
+function escapeHtml(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 function formatDisplayDate(value) {
   const raw = String(value || '').trim();
   if (!raw) return '';
@@ -106,6 +134,7 @@ function switchPage(page, { skipReload = false } = {}) {
   const clientsPage = document.getElementById('clientsPage');
   const accountsPage = document.getElementById('accountsPage');
   const dashboardPage = document.getElementById('dashboardPage');
+  const reinstatePage = document.getElementById('reinstatePage');
 
   // Hide loading screen on first navigation — this prevents the blank initial
   // clients page from being recorded as a history entry.
@@ -123,6 +152,7 @@ function switchPage(page, { skipReload = false } = {}) {
     const clientRecordVisible = mainContent && mainContent.style.display !== 'none';
     const activePage = dashboardPage.style.display !== 'none' ? 'dashboard'
       : accountsPage.style.display !== 'none' ? 'accounts'
+      : reinstatePage.style.display !== 'none' ? 'reinstate'
       : clientRecordVisible ? 'clients'
       : null; // blank clients page — not worth tracking
     if (activePage && activePage !== page) previousPage = activePage;
@@ -143,8 +173,10 @@ function switchPage(page, { skipReload = false } = {}) {
     item.classList.toggle('active', item.dataset.page === page);
   });
 
-  const headerTitle = document.querySelector('.header-content h1');
+  const headerTitle = document.getElementById('headerTitle');
   const headerSubtitle = document.querySelector('.header-subtitle');
+
+  reinstatePage.style.display = page === 'reinstate' ? '' : 'none';
 
   if (page === 'dashboard') {
     dashboardPage.style.display = '';
@@ -152,6 +184,7 @@ function switchPage(page, { skipReload = false } = {}) {
     accountsPage.style.display = 'none';
     if (headerTitle) headerTitle.textContent = 'Client Dashboard';
     if (headerSubtitle) headerSubtitle.textContent = 'Recent session activity';
+    document.getElementById('clearBtn').style.display = '';
     document.getElementById('clearBtn').textContent = 'New Client';
     document.getElementById('clearBtn').onclick = null;
     document.getElementById('clearBtn').addEventListener('click', handleClear);
@@ -163,6 +196,7 @@ function switchPage(page, { skipReload = false } = {}) {
     accountsPage.style.display = 'none';
     if (headerTitle) headerTitle.textContent = 'Client Management';
     if (headerSubtitle) headerSubtitle.textContent = 'Manage clients and session notes';
+    document.getElementById('clearBtn').style.display = '';
     document.getElementById('clearBtn').innerHTML = `<svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 3V13M3 8H13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg> New Client`;
     document.getElementById('clearBtn').onclick = null;
     document.getElementById('clearBtn').addEventListener('click', handleClear);
@@ -179,8 +213,30 @@ function switchPage(page, { skipReload = false } = {}) {
     document.getElementById('clearBtn').addEventListener('click', handleNewAccount);
     document.getElementById('saveBtn').onclick = handleAccountSave;
     document.getElementById('cancelBtn').onclick = handleCancelAccount;
+    applyAccountPermissions();
     if (!skipReload) loadAccounts();
+  } else if (page === 'reinstate') {
+    dashboardPage.style.display = 'none';
+    clientsPage.style.display = 'none';
+    accountsPage.style.display = 'none';
+    if (headerTitle) headerTitle.textContent = 'Reinstate Clients';
+    if (headerSubtitle) headerSubtitle.textContent = 'Inactive and deleted clients';
+    document.getElementById('clearBtn').style.display = 'none';
+    if (!skipReload) loadReinstateList();
   }
+  updateSyncButton();
+  // The dashboard's client list is out of date after a reinstate; reload it on the way back.
+  if (page === 'dashboard' && reinstateState.rosterStale && window.FileMaker) {
+    reinstateState.rosterStale = false;
+    window.FileMaker.PerformScript('Manage: Client', JSON.stringify({ mode: 'loadDashboard' }));
+  }
+}
+
+// Sync button: offline only, and only on the main dashboard
+function updateSyncButton() {
+  const syncBtn = document.getElementById('syncBtn');
+  const onDashboard = document.getElementById('dashboardPage').style.display !== 'none';
+  if (syncBtn) syncBtn.style.display = isOfflineMode && onDashboard ? '' : 'none';
 }
 
 // Modal functions
@@ -226,11 +282,13 @@ function initInterface() {
     const exportType = exportTypeEl ? exportTypeEl.value : 'sessionNotes';
     const dateGroup = document.querySelector('.export-date-group');
     if (dateGroup) {
-      dateGroup.style.display = exportType === 'payroll' ? 'grid' : 'none';
+      // Voided Notes Report filters on the date each note was voided
+      dateGroup.style.display = exportType === 'sessionNotes' ? 'none' : 'grid';
     }
   };
 
   exportBtn.addEventListener('click', () => {
+    if (!isAppAdmin()) return;
     exportModal.style.display = 'flex';
     updateExportDateVisibility();
   });
@@ -255,6 +313,9 @@ function initInterface() {
   const syncBtn = document.getElementById('syncBtn');
   syncBtn.addEventListener('click', () => {
     if (window.FileMaker) {
+      // Save the open client first so its edits go with this sync. FileMaker runs queued scripts in order, so the save finishes first.
+      const hasUnsavedClient = saveBtn.onclick === handleSave && document.getElementById('savebar').style.display !== 'none';
+      if (hasUnsavedClient && !handleSave()) return;
       window.FileMaker.PerformScript('MirrorSync 6 (Session Notes)');
     }
   });
@@ -299,12 +360,19 @@ function initInterface() {
       if (currentClientUsers[idx] !== undefined) handleAddNote(currentClientUsers[idx]);
       return;
     }
+    const statusBtn = e.target.closest('.cu-status-btn');
+    if (statusBtn) {
+      const idx = Number(statusBtn.dataset.cuIndex);
+      if (currentClientUsers[idx] !== undefined) handleServiceStatus(currentClientUsers[idx], statusBtn.dataset.status);
+      return;
+    }
     const deleteBtn = e.target.closest('.cu-delete-btn');
     if (deleteBtn) {
       const idx = Number(deleteBtn.dataset.cuIndex);
       deleteClientUser(idx);
     }
   });
+  document.getElementById('clientStatusBtn').addEventListener('click', handleClientStatus);
   document.getElementById('addServiceProviderBtn').addEventListener('click', addClientUser);
 
   // Track changes in form fields
@@ -333,11 +401,26 @@ function initInterface() {
   document.getElementById('addFamilyMemberBtn').addEventListener('click', addFamilyMember);
   document.getElementById('familyMembersList').addEventListener('input', (e) => {
     const inp = e.target.closest('[data-index]');
-    if (!inp) return;
+    if (!inp || inp.type === 'checkbox') return;
     const idx = Number(inp.dataset.index);
     const field = inp.dataset.field;
     if (currentFamilyMembers[idx] !== undefined) {
       currentFamilyMembers[idx][field] = inp.value;
+      checkForChanges();
+    }
+  });
+  document.getElementById('familyMembersList').addEventListener('change', (e) => {
+    const inp = e.target.closest('[data-index]');
+    if (!inp || inp.type !== 'checkbox') return;
+    const idx = Number(inp.dataset.index);
+    const field = inp.dataset.field;
+    if (currentFamilyMembers[idx] !== undefined) {
+      if (field === 'preferred') {
+        setPreferred(idx, inp.checked);
+        displayFamilyMembers();
+      } else {
+        currentFamilyMembers[idx][field] = inp.checked;
+      }
       checkForChanges();
     }
   });
@@ -383,14 +466,35 @@ function initInterface() {
 
   hamburgerMenu.addEventListener('click', (e) => e.stopPropagation());
 
-  // Wire up hamburger menu items
+  // Wire up hamburger menu items. Page items switch pages; the admin items
+  // (Export, Child Not Present Report) have their own handlers and just close the menu.
   document.querySelectorAll('.hamburger-menu-item').forEach(item => {
     item.addEventListener('click', () => {
-      switchPage(item.dataset.page);
+      if (item.dataset.page) switchPage(item.dataset.page);
       hamburgerMenu.classList.remove('open');
       hamburgerBtn.setAttribute('aria-expanded', 'false');
       hamburgerMenu.setAttribute('aria-hidden', 'true');
     });
+  });
+
+  // Child Not Present Report (10/29/26): admins only. Opens in its own FileMaker window.
+  document.getElementById('childNotPresentReportBtn').addEventListener('click', () => {
+    if (!isAppAdmin()) return;
+    if (window.FileMaker) {
+      window.FileMaker.PerformScript('Report: Child Not Present', '');
+    } else {
+      console.log('FileMaker not available - Report: Child Not Present');
+    }
+  });
+
+  // Unsigned Held Notes report (11/9/26): admins only. Opens in its own FileMaker window.
+  document.getElementById('unsignedHeldNotesBtn').addEventListener('click', () => {
+    if (!isAppAdmin()) return;
+    if (window.FileMaker) {
+      window.FileMaker.PerformScript('Report: Unsigned Held Notes', '');
+    } else {
+      console.log('FileMaker not available - Report: Unsigned Held Notes');
+    }
   });
 
   // Header back button
@@ -441,6 +545,26 @@ function initInterface() {
     }
   });
 
+  // Prompt before anything that leaves a screen with unsaved changes.
+  // Capture phase, so this stops the click before the page's own handler runs.
+  const leavesScreen = '.hamburger-menu-item[data-page], #backBtn, #clearBtn, #backToAccountsListBtn, .result-item, .account-item, .client-list-item, .btn-note-action, .cu-add-note-btn, .note-item[data-note-index]';
+  let leaveConfirmed = false;
+  document.addEventListener('click', (e) => {
+    if (leaveConfirmed || document.getElementById('savebar').style.display === 'none') return;
+    const target = e.target.closest(leavesScreen);
+    if (!target || e.target.closest('.note-delete-btn')) return;
+    e.stopPropagation();
+    e.preventDefault();
+    showConfirmModal('You have unsaved changes. If you leave this screen, they will be lost.', () => {
+      discardUnsavedChanges();
+      // Discarding redraws the provider rows, so find a replaced Add Note button again.
+      const again = target.isConnected ? target : document.querySelector(`.cu-add-note-btn[data-cu-index="${target.dataset.cuIndex}"]`);
+      leaveConfirmed = true;
+      if (again) again.click();
+      leaveConfirmed = false;
+    }, 'Discard Changes');
+  }, true);
+
   // Initialize in "New Client" state (hide content on first load)
   initializeNewClientState(false);
   initAccountsPage();
@@ -457,6 +581,7 @@ function initializeNewClientState(showContent = true) {
   document.getElementById('serviceCoordinatorLastName').value = '';
   document.getElementById('ifspStartDate').value = '';
   document.getElementById('language').value = '';
+  document.getElementById('dob').value = '';
   currentClientUsers = [];
   displayClientUsers();
 
@@ -615,7 +740,7 @@ function handleSave() {
 
   if (!firstName || !lastName) {
     showModal('Please enter both first and last name');
-    return;
+    return false;
   }
 
   const childData = {
@@ -675,6 +800,7 @@ function handleSave() {
     console.log('FileMaker not available - saving:', childData);
     showModal('Child saved successfully');
   }
+  return true;
 }
 
 // Handle new client (clear form)
@@ -683,6 +809,7 @@ function handleClear() {
   const dashboardPage = document.getElementById('dashboardPage');
   if (dashboardPage && dashboardPage.style.display !== 'none') {
     dashboardPage.style.display = 'none';
+    updateSyncButton();
     document.getElementById('accountsPage').style.display = 'none';
     document.getElementById('clientsPage').style.display = '';
     const headerTitle = document.querySelector('.header-content h1');
@@ -723,6 +850,7 @@ function handleClear() {
   document.getElementById('serviceCoordinatorLastName').value = '';
   document.getElementById('ifspStartDate').value = '';
   document.getElementById('language').value = '';
+  document.getElementById('dob').value = '';
   document.getElementById('addrStreet').value = '';
   document.getElementById('addrStreet2').value = '';
   document.getElementById('addrCity').value = '';
@@ -760,13 +888,19 @@ function handleClear() {
 
 // Handle export session notes
 function handleExport() {
+  if (!isAppAdmin()) return;
   const exportTypeEl = document.querySelector('input[name="exportType"]:checked');
   const exportType = exportTypeEl ? exportTypeEl.value : 'sessionNotes';
-  const mode = exportType === 'payroll' ? 'exportPayroll' : 'exportSessionNotes';
+  const isPayroll = exportType === 'payroll' || exportType === 'payrollNew';
+  const mode = isPayroll ? 'exportPayroll'
+    : exportType === 'voidedNotes' ? 'exportVoidedNotes'
+    : 'exportSessionNotes';
 
   let payload = { mode };
+  // New Only skips notes already sent on an earlier payroll export
+  if (isPayroll) payload.newOnly = exportType === 'payrollNew';
 
-  if (exportType === 'payroll') {
+  if (exportType !== 'sessionNotes') {
     const startDate = document.getElementById('exportStartDate').value;
     const endDate = document.getElementById('exportEndDate').value;
 
@@ -1028,7 +1162,9 @@ function renderInterface(data, users) {
     familyMembers: JSON.parse(JSON.stringify(parsedFamilyMembers)),
     reminders: [...currentReminders],
     goals: [...currentGoals],
-    interventionistNotes: data.interventionistNotes || ''
+    interventionistNotes: data.interventionistNotes || '',
+    status: data.status || '',
+    inactiveServices: data.inactiveServices || ''
     };
   } else {
     // We're suppressing population for a new-client template; leave
@@ -1058,6 +1194,8 @@ function renderInterface(data, users) {
     document.getElementById('interventionistNotes').value = data.interventionistNotes || '';
     document.getElementById('ifspStartDate').value = data.ifspStartDate || '';
     document.getElementById('language').value = data.language || '';
+    // Read-only and filled by rClient Syncing. rClient sends a timestamp, so show just the date.
+    document.getElementById('dob').value = String(data.dob || '').split(' ')[0];
     if (!suppressRenderAfterNewClient) {
       document.getElementById('addrStreet').value = data.addrStreet || '';
       document.getElementById('addrStreet2').value = data.addrStreet2 || '';
@@ -1087,11 +1225,10 @@ function renderInterface(data, users) {
   const mainContent = document.getElementById('mainContent');
   if (mainContent) mainContent.style.display = '';
 
-  // Show delete button only for existing clients (those with an ID)
-  const deleteClientBtn = document.getElementById('deleteClientBtn');
-  if (deleteClientBtn) {
-    deleteClientBtn.style.display = currentChild?.id ? '' : 'none';
-  }
+  // Delete Client: admins only, existing clients with no session notes
+  updateDeleteClientBtn();
+  updateClientStatusUi();
+  syncRosterStatus();
 
   // Switch to clients page in case dashboard or accounts page is active.
   // switchPage will also show the back button because mainContent is now visible
@@ -1107,6 +1244,24 @@ function renderInterface(data, users) {
 }
 
 // Display session notes
+// ===== FAMILY EMAIL BADGE (9/23/26) =====
+// emailStatus / emailSentTS / emailSentTo come from SessionNote::asJSONClientArray
+// and ::asJSONDashboardArray. Blank or "Skipped" shows nothing.
+function emailBadgeHtml(note) {
+  const status = String(note?.emailStatus || '').trim();
+  const when = String(note?.emailSentTS || '').trim().split(' ')[0];
+  const to = String(note?.emailSentTo || '').trim();
+  if (status === 'Sent') {
+    const title = 'Emailed to family' + (to ? ' (' + to + ')' : '') + (when ? ' on ' + when : '');
+    return `<span class="note-status note-status--sent" title="${escapeHtml(title)}">&#9993; Sent${when ? ' ' + escapeHtml(when) : ''}</span>`;
+  }
+  if (status === 'Sending') return '<span class="note-status note-status--sending">&#9993; Sending</span>';
+  if (status === 'Waiting for Sync') return '<span class="note-status note-status--sending" title="Sealed offline - the family email goes out after this device syncs">&#9993; Waiting for sync</span>';
+  if (status === 'Failed') return '<span class="note-status note-status--email-failed" title="The family email failed and will retry">&#9993; Email failed</span>';
+  if (status === 'No Recipient') return '<span class="note-status note-status--no-email" title="No family member is marked preferred by this interventionist with an email address">Not emailed</span>';
+  return '';
+}
+
 function displaySessionNotes(notes) {
   const notesList = document.getElementById('sessionNotesList');
 
@@ -1149,7 +1304,10 @@ function displaySessionNotes(notes) {
   };
 
   const sortedNotes = [...notes].sort((a, b) => getNoteTimestamp(b) - getNoteTimestamp(a));
-  
+  sessionNotes = sortedNotes;
+  updateDeleteClientBtn();
+  const canDeleteAny = isAppAdmin();
+
   if (!sortedNotes || sortedNotes.length === 0) {
     notesList.innerHTML = `
       <div class="empty-state">
@@ -1172,15 +1330,26 @@ function displaySessionNotes(notes) {
     const noteText = note.note || note.text || note.sessionNote || '';
     const noteStatus = String(note.status || '').trim();
     const isDraft = noteStatus.toLowerCase() === 'draft';
+    // Held / Cancelled / No Show etc. Absent until SessionNote::asJSONClientArray
+    // is updated to include it, so treat it as optional.
+    const sessionStatus = String(note.sessionStatus || '').trim();
+    const isVoid = noteStatus.toLowerCase() === 'void';
+    const revisionNumber = Number(note.revisionNumber) || 0;
+    const statusClass = isDraft ? ' note-status--draft'
+      : isVoid ? ' note-status--void'
+      : (noteStatus.toLowerCase() === 'final' ? ' note-status--final' : '');
 
     html += `
-      <div class="note-item${isDraft ? ' note-item--draft' : ''}" data-note-index="${index}">
+      <div class="note-item${isDraft ? ' note-item--draft' : ''}${isVoid ? ' note-item--void' : ''}" data-note-index="${index}">
         <div class="note-header">
           <span class="note-date">${noteDate}</span>
           <div class="note-header-right">
-            ${noteStatus ? `<span class="note-status">${noteStatus}</span>` : ''}
-            ${isDraft ? `
-            <button class="note-delete-btn" data-note-index="${index}" title="Delete draft">
+            ${revisionNumber ? `<span class="note-revision">Rev ${revisionNumber}</span>` : ''}
+            ${sessionStatus ? `<span class="note-session-status">${escapeHtml(sessionStatus)}</span>` : ''}
+            ${noteStatus ? `<span class="note-status${statusClass}">${escapeHtml(noteStatus)}</span>` : ''}
+            ${emailBadgeHtml(note)}
+            ${isDraft || canDeleteAny ? `
+            <button class="note-delete-btn" data-note-index="${index}" title="${isDraft ? 'Delete draft' : 'Delete session note'}">
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
                 <path d="M3 4h10M6 4V2h4v2M5 4v9a1 1 0 001 1h4a1 1 0 001-1V4" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
@@ -1208,7 +1377,7 @@ function displaySessionNotes(notes) {
     });
   });
 
-  // Delete buttons on Draft notes
+  // Delete buttons: Draft notes for everyone, any note for admins (10/7/26)
   notesList.querySelectorAll('.note-delete-btn').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation(); // prevent triggering handleViewSessionNote
@@ -1216,9 +1385,14 @@ function displaySessionNotes(notes) {
       const note = Number.isNaN(noteIndex) ? null : sortedNotes[noteIndex];
       if (!note) return;
       const noteId = note.id || note.__ID || note.noteId || note.rid || null;
+      const noteStatus = String(note.status || '').trim();
+      const isDraft = noteStatus.toLowerCase() === 'draft';
       showConfirmModal(
-        'This will permanently delete this draft session note. This action cannot be undone.',
+        isDraft
+          ? 'This will permanently delete this draft session note. This action cannot be undone.'
+          : `This will permanently delete this ${noteStatus ? noteStatus.toLowerCase() + ' ' : ''}session note, including its signed record. This action cannot be undone.`,
         () => {
+          sessionNotes = sessionNotes.filter(n => n !== note);
           if (window.FileMaker) {
             window.FileMaker.PerformScript('Manage: Client', JSON.stringify({
               mode: 'deleteSessionNote',
@@ -1228,9 +1402,11 @@ function displaySessionNotes(notes) {
           } else {
             console.log('FileMaker not available - deleteSessionNote:', noteId);
           }
-          // Remove the note from the displayed list immediately
+          // Remove the note from the displayed list immediately. Manage: Client
+          // pushes the real list back afterwards (refreshSessionNotes).
           const noteItem = btn.closest('.note-item');
           if (noteItem) noteItem.remove();
+          updateDeleteClientBtn();
           if (notesList.querySelectorAll('.note-item').length === 0) {
             notesList.innerHTML = `
               <div class="empty-state">
@@ -1305,6 +1481,7 @@ function updateClientId(clientId) {
     addrZip: addrZipVal,
     familyMembers: [...currentFamilyMembers],
     reminders: [...currentReminders],
+    goals: [...currentGoals],
     interventionistNotes: interventionistNotes
   };
 
@@ -1400,20 +1577,79 @@ function displayFamilyMembers() {
     list.innerHTML = '<p class="family-members-empty">No family members added yet.</p>';
     return;
   }
-  list.innerHTML = currentFamilyMembers.map((m, i) => `
+  const editorStaffId = preferredEditorStaffId();
+  const isAdmin = isAppAdmin();
+  const staff = isAdmin ? assignedStaff() : [];
+  const toggleTitle = editorStaffId
+    ? 'Your preferred contact for this child'
+    : 'Default preferred contact - used by each interventionist until they pick their own';
+  list.innerHTML = currentFamilyMembers.map((m, i) => {
+    const preferredBy = staff.filter(s => isPreferredFor(m, s.staffId)).map(s => s.name);
+    return `
     <div class="family-member-row" data-index="${i}">
       <input type="text" class="fm-input" data-index="${i}" data-field="name" value="${esc(m.name)}" placeholder="Full name" />
       <input type="text" class="fm-input" data-index="${i}" data-field="role" value="${esc(m.role)}" placeholder="Role" />
       <input type="text" class="fm-input" data-index="${i}" data-field="phone" value="${esc(m.phone)}" placeholder="Phone" />
       <input type="text" class="fm-input" data-index="${i}" data-field="email" value="${esc(m.email)}" placeholder="Email" />
+      <label class="toggle-switch family-member-preferred-toggle" title="${toggleTitle}">
+        <input type="checkbox" data-index="${i}" data-field="preferred" ${isPreferredFor(m, editorStaffId) ? 'checked' : ''} />
+        <span class="toggle-switch-slider"></span>
+      </label>
       <button class="reminder-delete-btn" aria-label="Remove member" onclick="window.deleteFamilyMember(${i})">&#x2715;</button>
-    </div>
-  `).join('');
+      ${isAdmin && staff.length ? `<div class="family-member-preferred-by">Preferred by: ${preferredBy.length ? esc(preferredBy.join(', ')) : 'no one'}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+// Preferred family contact is per interventionist (10/28/26). `preferred` is
+// the default every interventionist starts with; `preferredBy` holds the
+// choices of the ones who changed it, { "<staffId>": true|false }. Admins edit
+// the default and see each assigned interventionist's choice. SessionNote:
+// Email Sealed PDF (Server) emails the members preferred by the note's
+// interventionist (SessionNote::earlyInterventionist is the staff ID).
+function isPreferredFor(m, staffId) {
+  const by = m?.preferredBy;
+  if (staffId && by && Object.prototype.hasOwnProperty.call(by, staffId)) return by[staffId] === true;
+  return m?.preferred === true || m?.preferred === 1 || m?.preferred === 'true';
+}
+
+// Whose choice the toggle edits: the interventionist's own, or the default for
+// admins. Falls back to the default when the staff ID isn't known yet.
+function preferredEditorStaffId() {
+  return isAppAdmin() ? '' : myStaffId();
+}
+
+function setPreferred(idx, checked) {
+  const staffId = preferredEditorStaffId();
+  if (!staffId) {
+    currentFamilyMembers[idx].preferred = checked;
+    return;
+  }
+  // Record this interventionist's choice for every member, not just this one,
+  // so a later change to the default doesn't move their other picks.
+  currentFamilyMembers.forEach((m, i) => {
+    const value = i === idx ? checked : isPreferredFor(m, staffId);
+    m.preferredBy = { ...(m.preferredBy || {}), [staffId]: value };
+  });
+}
+
+// Interventionists on this child (one entry per staff ID), for the admin view.
+function assignedStaff() {
+  const seen = new Set();
+  return currentClientUsers.reduce((out, cu) => {
+    const staffId = String(cu?.userId || '');
+    if (!staffId || seen.has(staffId)) return out;
+    seen.add(staffId);
+    const u = currentUserList.find(x => String(x.staffId || x.userId || x.__ID) === staffId);
+    const name = cu.user || (u ? `${u.firstName || ''} ${u.lastName || ''}`.trim() : '') || staffId;
+    out.push({ staffId, name });
+    return out;
+  }, []);
 }
 
 // Add an empty family member row
 function addFamilyMember() {
-  currentFamilyMembers.push({ name: '', role: '', phone: '', email: '' });
+  currentFamilyMembers.push({ name: '', role: '', phone: '', email: '', preferred: false });
   displayFamilyMembers();
   const newIdx = currentFamilyMembers.length - 1;
   const newInput = document.querySelector(`#familyMembersList [data-index="${newIdx}"][data-field="name"]`);
@@ -1450,6 +1686,7 @@ function handleClientUserChange(e) {
     currentClientUsers[idx].user = matched
       ? `${matched.firstName || ''} ${matched.lastName || ''}`.trim()
       : '';
+    if (isAppAdmin()) displayFamilyMembers();
   }
 
   checkForChanges();
@@ -1471,14 +1708,19 @@ function displayClientUsers() {
     return { id: u.staffId || u.userId || u.__ID, name };
   });
 
+  const isAdmin = isAppAdmin();
+
   list.innerHTML = currentClientUsers.map((cu, i) => {
     const selectedId = cu.userId || '';
     const optionsHtml = userOptions.map(u =>
       `<option value="${esc(u.id)}"${u.id === selectedId ? ' selected' : ''}>${esc(u.name)}</option>`
     ).join('');
+    const inactive = isServiceInactive(cu);
+    // A finished service takes no new notes from the interventionist; admins can still add a late one.
+    const addNoteHidden = inactive && !isAdmin ? ' style="visibility:hidden"' : '';
 
     return `
-      <div class="client-user-row">
+      <div class="client-user-row${inactive ? ' is-inactive' : ''}">
         <select class="cu-input" data-cu-index="${i}" data-cu-field="userId">
           <option value="">Select…</option>
           ${optionsHtml}
@@ -1488,17 +1730,20 @@ function displayClientUsers() {
         <input type="number" class="cu-input" data-cu-index="${i}" data-cu-field="duration"   value="${esc(cu.duration)}"   placeholder="Dur." min="0" />
         <input type="date"   class="cu-input" data-cu-index="${i}" data-cu-field="dateStart"  value="${isoDate(cu.dateStart)}" />
         <input type="date"   class="cu-input" data-cu-index="${i}" data-cu-field="dateEnd"    value="${isoDate(cu.dateEnd)}" />
-        <button class="btn btn-add cu-add-note-btn" data-cu-index="${i}" type="button">
+        <button class="btn btn-add cu-add-note-btn" data-cu-index="${i}" type="button"${addNoteHidden}>
           <svg class="icon" width="14" height="14" viewBox="0 0 16 16" fill="none">
             <path d="M3 2h7l3 3v9a1 1 0 01-1 1H3a1 1 0 01-1-1V3a1 1 0 011-1z" stroke="currentColor" stroke-width="1.75"/>
             <path d="M5 8H11M5 11H9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
           </svg>
           Add Note
         </button>
+        <div class="cu-status">${serviceStatusCellHtml(cu, i, inactive, isAdmin)}</div>
         <button class="reminder-delete-btn cu-delete-btn" data-cu-index="${i}" type="button" aria-label="Remove service provider">&#x2715;</button>
       </div>
     `;
   }).join('');
+  // The admin "Preferred by" lines name these interventionists.
+  if (isAdmin) displayFamilyMembers();
 }
 
 // Add an empty service provider row
@@ -1549,6 +1794,397 @@ function updateRolePills() {
   }
 }
 
+// A supervisor only counts for the matching role (9/17/26). The select keeps
+// whatever value it last had while it is hidden, so read it through here -
+// never straight off the element.
+function supervisorValueFor(roleName, selectId) {
+  if (!getRoles().includes(roleName)) return '';
+  const el = document.getElementById(selectId);
+  return (el && el.value) || '';
+}
+
+// Admin-only client actions (10/7/26): delete any session note, and delete a
+// client that has no session notes. `me` arrives with the dashboard on startup
+// (Dashboard: Session Notes). Unknown means not admin here, unlike the Accounts
+// page - Manage: Client refuses the delete anyway.
+function isAppAdmin() {
+  return dashboardNotesState.me?.isAdmin === true || accountsMe?.isAdmin === true;
+}
+
+// Export is admins only (10/14/26). Hidden until `me` says admin.
+// 10/29/26: Export moved into the hamburger menu, next to the Child Not Present Report.
+function updateExportBtn() {
+  const show = isAppAdmin() ? '' : 'none';
+  ['exportBtn', 'childNotPresentReportBtn', 'hamburgerAdminDivider'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = show;
+  });
+  // Reinstate Clients needs the server: DeletedClient is not synced to the offline file.
+  const reinstateBtn = document.getElementById('reinstateClientsBtn');
+  if (reinstateBtn) reinstateBtn.style.display = isAppAdmin() && !isOfflineMode ? '' : 'none';
+  // Unsigned Held Notes reads every note, which only the server has.
+  const unsignedBtn = document.getElementById('unsignedHeldNotesBtn');
+  if (unsignedBtn) unsignedBtn.style.display = isAppAdmin() && !isOfflineMode ? '' : 'none';
+}
+
+function updateDeleteClientBtn() {
+  const deleteClientBtn = document.getElementById('deleteClientBtn');
+  if (!deleteClientBtn) return;
+  deleteClientBtn.style.display = currentChild?.id && isAppAdmin() && sessionNotes.length === 0 ? '' : 'none';
+}
+
+// ===== Active / inactive status (10/21/26) =====
+// Client::status ("Inactive" or empty) hides the child from everyone but admins.
+// Client::inactiveServices holds one "<staffId>|<method>" per finished service;
+// that interventionist stops seeing the child. Both live on Client because the
+// rClient sync recreates ClientUser rows. Client: Set Status (full access) makes
+// every change and enforces the rules: admins change anything, anyone else can
+// only mark their own service inactive, only admins reactivate.
+
+function isChildInactive() {
+  return String(currentChild?.status || '').trim().toLowerCase() === 'inactive';
+}
+
+// ClientUser::asJSON sends serviceKey. Rebuild it the same way for an older
+// calc that doesn't (its "methodAbbr" is ClientUser::method). Unsaved rows have none.
+function serviceKeyFor(cu) {
+  if (cu?.serviceKey) return String(cu.serviceKey);
+  if (!cu?.__ID || !cu.userId) return '';
+  return `${cu.userId}|${cu.method || cu.methodAbbr || ''}`;
+}
+
+function isServiceInactive(cu) {
+  const key = serviceKeyFor(cu);
+  if (!key) return false;
+  return String(currentChild?.inactiveServices || '')
+    .split(/\r\n|\r|\n/)
+    .some(line => line.trim() === key);
+}
+
+// `me` only carries the UserAccount id; service keys use the staff ID, so
+// look it up in the user list. Empty when unknown.
+function myStaffId() {
+  const meId = dashboardNotesState.me?.id || accountsMe?.id;
+  if (!meId) return '';
+  const me = currentUserList.find(u => u.__ID === meId);
+  return String(me?.staffId || me?.userId || '');
+}
+
+function serviceStatusCellHtml(cu, index, inactive, isAdmin) {
+  if (!serviceKeyFor(cu)) return '';
+  if (inactive) {
+    return isAdmin
+      ? `<button class="btn btn-secondary cu-status-btn" data-cu-index="${index}" data-status="Active" type="button">Reactivate</button>`
+      : '<span class="status-badge-inactive">Inactive</span>';
+  }
+  // 10/27/26: Interventionists only get the button on their own service - Client: Set Status refuses the rest anyway.
+  const mine = String(cu.userId || '') !== '' && String(cu.userId) === myStaffId();
+  if (!isAdmin && !mine) return '';
+  return `<button class="btn btn-secondary cu-status-btn" data-cu-index="${index}" data-status="Inactive" type="button">Mark Inactive</button>`;
+}
+
+function updateClientStatusUi() {
+  const badge = document.getElementById('clientStatusBadge');
+  const btn = document.getElementById('clientStatusBtn');
+  const inactive = isChildInactive();
+  if (badge) badge.style.display = currentChild?.id && inactive ? '' : 'none';
+  if (btn) {
+    btn.style.display = currentChild?.id && isAppAdmin() ? '' : 'none';
+    btn.textContent = inactive ? 'Reactivate Client' : 'Mark Client Inactive';
+  }
+}
+
+// The dashboard roster is only loaded with the dashboard, so carry the open
+// client's status into it - otherwise the Inactive tag waits for a full reload.
+function syncRosterStatus() {
+  if (!currentChild?.id) return;
+  const entry = dashboardClientsState.clients.find(c => c.__ID === currentChild.id);
+  if (!entry || (entry.status || '') === (currentChild.status || '')) return;
+  entry.status = currentChild.status || '';
+  renderDashboardClients();
+}
+
+// A status change reloads the child from FileMaker, which would throw away edits.
+function statusChangeBlockedByEdits() {
+  if (document.getElementById('savebar').style.display !== 'none') {
+    showModal('Save or cancel your changes before changing a status.');
+    return true;
+  }
+  return false;
+}
+
+function sendStatusChange(payload) {
+  const param = { ...payload, clientId: currentChild.id };
+  if (window.FileMaker) {
+    window.FileMaker.PerformScript('Client: Set Status', JSON.stringify(param));
+    return;
+  }
+  // Dev mode: apply the change locally so the page can be checked without FileMaker
+  console.log('FileMaker not available - status change:', param);
+  if (param.mode === 'client') {
+    currentChild.status = param.status;
+  } else {
+    const keys = String(currentChild.inactiveServices || '').split(/\r\n|\r|\n/).filter(k => k && k !== param.serviceKey);
+    if (param.status === 'Inactive') keys.push(param.serviceKey);
+    currentChild.inactiveServices = keys.join('\r');
+  }
+  displayClientUsers();
+  updateClientStatusUi();
+  syncRosterStatus();
+}
+
+function handleServiceStatus(cu, status) {
+  const key = serviceKeyFor(cu);
+  if (!currentChild?.id || !key || statusChangeBlockedByEdits()) return;
+  const service = (cu.method || cu.methodAbbr || 'this service').trim();
+  const who = (cu.user || '').trim();
+  const childName = `${currentChild.firstName || ''} ${currentChild.lastName || ''}`.trim();
+  let message;
+  if (status === 'Active') {
+    message = `Reactivate ${service}${who ? ` (${who})` : ''} for ${childName}? ${who || 'The interventionist'} will see this child again.`;
+  } else if (isAppAdmin()) {
+    message = `Mark ${service}${who ? ` (${who})` : ''} inactive for ${childName}? ${who || 'The interventionist'} will no longer see this child. Their session notes are kept.`;
+  } else {
+    message = `Mark your ${service} service inactive for ${childName}? This child will leave your list and only an admin can undo it. Your session notes are kept.`;
+  }
+  showConfirmModal(message, () => sendStatusChange({ mode: 'service', serviceKey: key, status }),
+    status === 'Active' ? 'Reactivate' : 'Mark Inactive');
+}
+
+function handleClientStatus() {
+  if (!currentChild?.id || !isAppAdmin() || statusChangeBlockedByEdits()) return;
+  const childName = `${currentChild.firstName || ''} ${currentChild.lastName || ''}`.trim();
+  const reactivate = isChildInactive();
+  const message = reactivate
+    ? `Reactivate ${childName}? Interventionists with an active service will see this child again.`
+    : `Mark ${childName} inactive? Only admins will see this child. Nothing is deleted - session notes are kept.`;
+  showConfirmModal(message, () => sendStatusChange({ mode: 'client', status: reactivate ? 'Active' : 'Inactive' }),
+    reactivate ? 'Reactivate' : 'Mark Inactive');
+}
+
+// Called by Client: Set Status with { ok, clientId, visible, message }
+function clientStatusUpdated(result) {
+  let r = result;
+  if (typeof r === 'string') {
+    try { r = JSON.parse(r); } catch (e) { r = null; }
+  }
+  // A reactivate from the Reinstate Clients page stays on that page.
+  if (reinstateState.statusChangePending) {
+    reinstateState.statusChangePending = false;
+    reinstateDone(r);
+    return;
+  }
+  if (!r || r.ok !== true) {
+    showModal(r?.message || 'The status could not be changed.');
+    return;
+  }
+  if (r.visible === true) {
+    // Reload through Manage: Client so the page shows only what this account may see
+    window.FileMaker.PerformScript('Manage: Client', JSON.stringify({ mode: 'selectClient', id: r.clientId }));
+    if (r.message) showModal(r.message);
+    return;
+  }
+  // The caller just took themselves off this child
+  currentChild = null;
+  document.getElementById('mainContent').style.display = 'none';
+  document.getElementById('savebar').style.display = 'none';
+  window.FileMaker.PerformScript('Manage: Client', JSON.stringify({ mode: 'loadDashboard' }));
+  showModal(r.message || 'Done. This child is no longer on your list. Your session notes are kept.');
+}
+
+// ===== Reinstate Clients (11/4/26) =====
+// Admins only: lists inactive clients (Client::status) and deleted clients
+// (DeletedClient) and brings them back. Inactive goes through Client: Set Status;
+// deleted goes through Manage: Reinstate Clients, which checks admin again.
+const reinstateState = {
+  tab: 'inactive',
+  inactive: [],
+  deleted: [],
+  rosterStale: false,
+  statusChangePending: false,
+  wired: false
+};
+
+function loadReinstateList() {
+  wireReinstatePage();
+  if (!window.FileMaker) {
+    console.log('FileMaker not available - load reinstate list');
+    renderReinstateList();
+    return;
+  }
+  document.getElementById('reinstateList').innerHTML = '<div class="empty-state"><p>Loading…</p></div>';
+  window.FileMaker.PerformScript('Manage: Reinstate Clients', JSON.stringify({ mode: 'load' }));
+}
+
+// Called by Manage: Reinstate Clients with { inactive, deleted }
+function reinstateLoaded(data) {
+  let d = data;
+  if (typeof d === 'string') {
+    try { d = JSON.parse(d); } catch (e) { d = {}; }
+  }
+  reinstateState.inactive = Array.isArray(d?.inactive) ? d.inactive : [];
+  reinstateState.deleted = Array.isArray(d?.deleted) ? d.deleted : [];
+  renderReinstateList();
+}
+
+// Called with { ok, message } after a reinstate, by either script.
+function reinstateDone(result) {
+  let r = result;
+  if (typeof r === 'string') {
+    try { r = JSON.parse(r); } catch (e) { r = null; }
+  }
+  if (r && r.ok === true) reinstateState.rosterStale = true;
+  if (r?.message) {
+    showModal(r.message);
+  } else if (!r || r.ok !== true) {
+    showModal('The client could not be reinstated.');
+  }
+  // Only a success reloads: a refusal must not ask FileMaker again, or it would loop.
+  if (r && r.ok === true) loadReinstateList();
+  else renderReinstateList();
+}
+
+function wireReinstatePage() {
+  if (reinstateState.wired) return;
+  reinstateState.wired = true;
+  document.querySelectorAll('.reinstate-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      reinstateState.tab = tab.dataset.tab;
+      renderReinstateList();
+    });
+  });
+  document.getElementById('reinstateFilterInput').addEventListener('input', renderReinstateList);
+  document.getElementById('reinstateList').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-reinstate-action]');
+    if (!btn) return;
+    const list = reinstateState.tab === 'deleted' ? reinstateState.deleted : reinstateState.inactive;
+    const row = list.find(c => c.id === btn.dataset.id);
+    if (!row) return;
+    if (btn.dataset.reinstateAction === 'open') {
+      window.FileMaker?.PerformScript('Manage: Client', JSON.stringify({ mode: 'selectClient', id: row.id }));
+    } else if (reinstateState.tab === 'deleted') {
+      confirmReinstateDeleted(row);
+    } else {
+      confirmReinstateInactive(row);
+    }
+  });
+}
+
+function reinstateName(c) {
+  return `${(c.firstName || '').trim()} ${(c.lastName || '').trim()}`.trim() || 'this client';
+}
+
+function confirmReinstateInactive(c) {
+  const services = Number(c.inactiveServiceCount) || 0;
+  const message = `Reinstate ${reinstateName(c)}?` + (services
+    ? ` ${services} service${services === 1 ? ' stays' : 's stay'} inactive until reactivated on the client's page.`
+    : ' Their interventionists will see them again.');
+  showConfirmModal(message, () => {
+    if (!window.FileMaker) return;
+    reinstateState.statusChangePending = true;
+    window.FileMaker.PerformScript('Client: Set Status', JSON.stringify({ mode: 'client', clientId: c.id, status: 'Active' }));
+  }, 'Reinstate');
+}
+
+function confirmReinstateDeleted(c) {
+  showConfirmModal(
+    `Reinstate ${reinstateName(c)}? Only the name, IDs and service providers come back. Other details, such as date of birth, address and family members, were removed when the client was deleted.`,
+    () => {
+      if (!window.FileMaker) return;
+      window.FileMaker.PerformScript('Manage: Reinstate Clients', JSON.stringify({ mode: 'restoreDeleted', deletedId: c.id }));
+    },
+    'Reinstate'
+  );
+}
+
+// "10/22/2026 8:37:36 AM | someone@eiskids.com | Child marked Inactive" -> date and who
+function reinstateInactiveDetail(c) {
+  const [when, who] = String(c.lastChange || '').split(' | ');
+  const date = (when || '').split(' ')[0];
+  if (!date) return 'Inactive';
+  return `Inactive since ${date}${who ? ` by ${who}` : ''}`;
+}
+
+function reinstateDeletedDetail(c) {
+  const date = formatDisplayDate(c.deletedTS);
+  return `Deleted ${date}${c.deletedBy ? ` by ${c.deletedBy}` : ''}`;
+}
+
+function renderReinstateList() {
+  const isDeleted = reinstateState.tab === 'deleted';
+  document.querySelectorAll('.reinstate-tab').forEach(tab => {
+    const count = reinstateState[tab.dataset.tab].length;
+    tab.textContent = `${tab.dataset.tab === 'deleted' ? 'Deleted' : 'Inactive'} (${count})`;
+    tab.classList.toggle('active', tab.dataset.tab === reinstateState.tab);
+  });
+  document.getElementById('reinstateNote').textContent = isDeleted
+    ? 'Clients created by hand in FileMaker are not listed here, because their deletion is not recorded.'
+    : 'Inactive clients keep all their details and session notes.';
+
+  const terms = document.getElementById('reinstateFilterInput').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const rows = (isDeleted ? reinstateState.deleted : reinstateState.inactive).filter(c => {
+    const text = `${c.firstName || ''} ${c.lastName || ''} ${c.rClientId || ''} ${c.clientId || ''}`.toLowerCase();
+    return terms.every(t => text.includes(t));
+  });
+
+  const list = document.getElementById('reinstateList');
+  if (!rows.length) {
+    const label = terms.length ? 'No matching clients' : `No ${isDeleted ? 'deleted' : 'inactive'} clients`;
+    list.innerHTML = `<div class="empty-state"><p>${label}</p></div>`;
+    return;
+  }
+  list.innerHTML = rows.map(c => {
+    const id = escapeHtml(c.id);
+    const services = Number(c.inactiveServiceCount) || 0;
+    return `
+      <div class="reinstate-item">
+        <div class="account-item-info">
+          <div class="account-item-name">${escapeHtml(reinstateName(c))}</div>
+          <div class="account-item-username">${escapeHtml(isDeleted ? reinstateDeletedDetail(c) : reinstateInactiveDetail(c))}</div>
+          ${!isDeleted && services ? `<span class="status-badge-inactive">${services} inactive service${services === 1 ? '' : 's'}</span>` : ''}
+        </div>
+        <div class="reinstate-item-actions">
+          ${isDeleted ? '' : `<button type="button" class="btn btn-secondary" data-reinstate-action="open" data-id="${id}">Open</button>`}
+          <button type="button" class="btn btn-primary" data-reinstate-action="reinstate" data-id="${id}">Reinstate</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+// Prefer the supervisor list FileMaker sends; fall back to the loaded accounts
+// for an older script that doesn't send one.
+function supervisorSource() {
+  return accountSupervisors.length ? accountSupervisors : allAccounts;
+}
+
+function isAccountsAdmin() {
+  return !accountsMe || accountsMe.isAdmin === true;
+}
+
+// Non-admins can only change name, phone and credentials (10/2/26). Manage:
+// UserAccount keeps the stored values for everything else, so lock those
+// controls here to match, and hide New User / Delete User.
+function applyAccountPermissions() {
+  const isAdmin = isAccountsAdmin();
+  ['accountUsername', 'accountStaffId', 'accountPayrollId', 'cotaSupervisorSelect',
+   'cfSupervisorSelect', 'accountOfflineToggle', 'accountOfflinePassword'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = !isAdmin;
+  });
+  document.querySelectorAll('#accountRoleDropdown input[type="checkbox"]').forEach(cb => { cb.disabled = !isAdmin; });
+  const roleSelect = document.getElementById('accountRoleSelect');
+  if (roleSelect) {
+    roleSelect.classList.toggle('is-disabled', !isAdmin);
+    if (!isAdmin) roleSelect.classList.remove('open');
+  }
+  const accountsPage = document.getElementById('accountsPage');
+  if (accountsPage && accountsPage.style.display !== 'none') {
+    document.getElementById('clearBtn').style.display = isAdmin ? '' : 'none';
+  }
+  const deleteAccountBtn = document.getElementById('deleteAccountBtn');
+  if (deleteAccountBtn && !isAdmin) deleteAccountBtn.style.display = 'none';
+}
+
 function updateSupervisorFields(account) {
   const roles = getRoles();
 
@@ -1561,7 +2197,7 @@ function updateSupervisorFields(account) {
   const hasCOTA = roles.includes('COTA');
   cotaGroup.style.display = hasCOTA ? '' : 'none';
   if (hasCOTA) {
-    const supervisors = allAccounts.filter(a => {
+    const supervisors = supervisorSource().filter(a => {
       const r = Array.isArray(a.role) ? a.role : (a.role ? [a.role] : []);
       return r.includes('COTA Supervisor');
     });
@@ -1569,13 +2205,18 @@ function updateSupervisorFields(account) {
     cotaSelect.innerHTML = '<option value="">Select COTA Supervisor…</option>' +
       supervisors.map(s => `<option value="${s.__ID || s.id}">${s.firstName} ${s.lastName}</option>`).join('');
     cotaSelect.value = currentVal;
+  } else {
+    // Not COTA: empty the hidden select so the previous account's supervisor
+    // can never ride along on this one.
+    cotaSelect.innerHTML = '<option value="">Select COTA Supervisor…</option>';
+    cotaSelect.value = '';
   }
 
   // CF Supervisor field
   const hasCF = roles.includes('CF');
   cfGroup.style.display = hasCF ? '' : 'none';
   if (hasCF) {
-    const supervisors = allAccounts.filter(a => {
+    const supervisors = supervisorSource().filter(a => {
       const r = Array.isArray(a.role) ? a.role : (a.role ? [a.role] : []);
       return r.includes('CF Supervisor');
     });
@@ -1583,6 +2224,9 @@ function updateSupervisorFields(account) {
     cfSelect.innerHTML = '<option value="">Select CF Supervisor…</option>' +
       supervisors.map(s => `<option value="${s.__ID || s.id}">${s.firstName} ${s.lastName}</option>`).join('');
     cfSelect.value = currentVal;
+  } else {
+    cfSelect.innerHTML = '<option value="">Select CF Supervisor…</option>';
+    cfSelect.value = '';
   }
 }
 
@@ -1618,11 +2262,29 @@ function initAccountsPage() {
   document.getElementById('accountCredentials').addEventListener('input', checkAccountForChanges);
   document.getElementById('cotaSupervisorSelect').addEventListener('change', checkAccountForChanges);
   document.getElementById('cfSupervisorSelect').addEventListener('change', checkAccountForChanges);
+  document.getElementById('accountOfflinePassword').addEventListener('input', checkAccountForChanges);
+
+  // Offline account toggle - show/hide the offline password field
+  document.getElementById('accountOfflineToggle').addEventListener('change', (e) => {
+    document.getElementById('accountOfflinePasswordGroup').style.display = e.target.checked ? '' : 'none';
+    checkAccountForChanges();
+  });
+
+  // Offline password show/mask toggle
+  document.getElementById('accountOfflinePasswordToggle').addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    const input = document.getElementById('accountOfflinePassword');
+    const showing = input.type === 'text';
+    input.type = showing ? 'password' : 'text';
+    btn.classList.toggle('showing', !showing);
+    btn.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+  });
 
   // Role multi-select: toggle dropdown on control click
   const roleSelect = document.getElementById('accountRoleSelect');
   const roleControl = document.getElementById('accountRoleControl');
   roleControl.addEventListener('click', () => {
+    if (!isAccountsAdmin()) return;
     roleSelect.classList.toggle('open');
   });
 
@@ -1641,6 +2303,14 @@ function initAccountsPage() {
       roleSelect.classList.remove('open');
     }
   });
+}
+
+// Re-mask the offline password field and reset its toggle button
+function resetOfflinePasswordVisibility() {
+  document.getElementById('accountOfflinePassword').type = 'password';
+  const btn = document.getElementById('accountOfflinePasswordToggle');
+  btn.classList.remove('showing');
+  btn.setAttribute('aria-label', 'Show password');
 }
 
 // Load all accounts from FileMaker
@@ -1675,6 +2345,12 @@ function renderAccounts(data) {
   if (data && data.value && Array.isArray(data.value)) {
     accounts = data.value;
   }
+  // Only the FileMaker response carries these; a local re-render passes the
+  // bare array and keeps what we already have.
+  if (data && data.me) accountsMe = data.me;
+  updateExportBtn();
+  if (data && Array.isArray(data.supervisors)) accountSupervisors = data.supervisors;
+  applyAccountPermissions();
   if (!Array.isArray(accounts)) {
     accounts = [];
   }
@@ -1800,12 +2476,18 @@ function _populateAccountForm(account) {
   document.getElementById('accountPayrollId').value = account.payrollId || '';
   document.getElementById('accountPhone').value = account.phone || '';
   document.getElementById('accountCredentials').value = account.credentials || '';
+  const isOffline = Number(account.isOfflineAccount) === 1 || account.isOfflineAccount === true;
+  document.getElementById('accountOfflineToggle').checked = isOffline;
+  document.getElementById('accountOfflinePassword').value = account.offlinePassword || '';
+  document.getElementById('accountOfflinePasswordGroup').style.display = isOffline ? '' : 'none';
+  resetOfflinePasswordVisibility();
 
   console.log('Form fields populated');
 
   // Show delete button only for existing accounts
   const deleteAccountBtn = document.getElementById('deleteAccountBtn');
   if (deleteAccountBtn) deleteAccountBtn.style.display = currentAccount.id ? '' : 'none';
+  applyAccountPermissions();
 
   // Hide the badge when viewing an existing account
   const badge = document.getElementById('accountStatusBadge');
@@ -1871,8 +2553,10 @@ function checkAccountForChanges() {
   const payrollId = document.getElementById('accountPayrollId').value.trim();
   const phone = document.getElementById('accountPhone').value.trim();
   const credentials = document.getElementById('accountCredentials').value.trim();
-  const cotaSupervisorId = document.getElementById('cotaSupervisorSelect').value || '';
-  const cfSupervisorId = document.getElementById('cfSupervisorSelect').value || '';
+  const cotaSupervisorId = supervisorValueFor('COTA', 'cotaSupervisorSelect');
+  const cfSupervisorId = supervisorValueFor('CF', 'cfSupervisorSelect');
+  const isOfflineAccount = document.getElementById('accountOfflineToggle').checked;
+  const offlinePassword = document.getElementById('accountOfflinePassword').value;
 
   const hasData = username || firstName || lastName || role.length > 0;
   const savedRoles = Array.isArray(currentAccount?.role) ? currentAccount.role : (currentAccount?.role ? [currentAccount.role] : []);
@@ -1888,7 +2572,9 @@ function checkAccountForChanges() {
        phone !== (currentAccount.phone || '') ||
        credentials !== (currentAccount.credentials || '') ||
        cotaSupervisorId !== (currentAccount.cotaSupervisorId || '') ||
-       cfSupervisorId !== (currentAccount.cfSupervisorId || ''))
+       cfSupervisorId !== (currentAccount.cfSupervisorId || '') ||
+       isOfflineAccount !== (Number(currentAccount.isOfflineAccount) === 1 || currentAccount.isOfflineAccount === true) ||
+       offlinePassword !== (currentAccount.offlinePassword || ''))
     : hasData;
 
   if (hasChanges) {
@@ -1909,6 +2595,7 @@ function checkAccountForChanges() {
 
 // Reset the account form to New Account state
 function handleNewAccount() {
+  if (!isAccountsAdmin()) return;
   currentAccount = null;
   document.getElementById('accountUsername').value = '';
   document.getElementById('accountFirstName').value = '';
@@ -1920,6 +2607,10 @@ function handleNewAccount() {
   document.getElementById('accountPayrollId').value = '';
   document.getElementById('accountPhone').value = '';
   document.getElementById('accountCredentials').value = '';
+  document.getElementById('accountOfflineToggle').checked = false;
+  document.getElementById('accountOfflinePassword').value = '';
+  document.getElementById('accountOfflinePasswordGroup').style.display = 'none';
+  resetOfflinePasswordVisibility();
   document.getElementById('savebar').style.display = 'none';
 
   const badge = document.getElementById('accountStatusBadge');
@@ -1945,8 +2636,10 @@ function handleAccountSave() {
   const payrollId = document.getElementById('accountPayrollId').value.trim();
   const phone = document.getElementById('accountPhone').value.trim();
   const credentials = document.getElementById('accountCredentials').value.trim();
-  const cotaSupervisorId = document.getElementById('cotaSupervisorSelect').value || '';
-  const cfSupervisorId = document.getElementById('cfSupervisorSelect').value || '';
+  const cotaSupervisorId = supervisorValueFor('COTA', 'cotaSupervisorSelect');
+  const cfSupervisorId = supervisorValueFor('CF', 'cfSupervisorSelect');
+  const isOfflineAccount = document.getElementById('accountOfflineToggle').checked;
+  const offlinePassword = document.getElementById('accountOfflinePassword').value;
 
   if (!username || !firstName || !lastName) {
     showModal('Please enter a username, first name, and last name');
@@ -1968,7 +2661,9 @@ function handleAccountSave() {
     credentials,
     cotaSupervisorId,
     cfSupervisorId,
-    ...(existingId == null && { newId: crypto.randomUUID() })
+    isOfflineAccount,
+    offlinePassword,
+    ...(existingId == null && { newId: generateUUID() })
   };
 
   if (window.FileMaker) {
@@ -1976,13 +2671,13 @@ function handleAccountSave() {
   }
 
   if (currentAccount) {
-    Object.assign(currentAccount, { username, firstName, lastName, role, status, staffId, payrollId, phone, credentials, cotaSupervisorId, cfSupervisorId });
+    Object.assign(currentAccount, { username, firstName, lastName, role, status, staffId, payrollId, phone, credentials, cotaSupervisorId, cfSupervisorId, isOfflineAccount, offlinePassword });
     // Also update the entry in allAccounts so navigating away and back reflects the saved data
     const idx = allAccounts.findIndex(a => (a.id || a.__ID) === currentAccount.id);
-    if (idx !== -1) Object.assign(allAccounts[idx], { username, firstName, lastName, role, status, staffId, payrollId, phone, credentials, cotaSupervisorId, cfSupervisorId });
+    if (idx !== -1) Object.assign(allAccounts[idx], { username, firstName, lastName, role, status, staffId, payrollId, phone, credentials, cotaSupervisorId, cfSupervisorId, isOfflineAccount, offlinePassword });
   } else {
     // New account — append to list
-    const newAccount = { id: null, username, firstName, lastName, role, status, staffId, payrollId, phone, credentials, cotaSupervisorId, cfSupervisorId };
+    const newAccount = { id: null, username, firstName, lastName, role, status, staffId, payrollId, phone, credentials, cotaSupervisorId, cfSupervisorId, isOfflineAccount, offlinePassword };
     allAccounts.push(newAccount);
     currentAccount = newAccount;
     renderAccounts(allAccounts);
@@ -2030,13 +2725,40 @@ function handleCancelClient() {
       currentChild.serviceCoordinatorLastName,
       currentChild.serviceCoordinator || ''
     );
+    document.getElementById('ifspStartDate').value = currentChild.ifspStartDate || '';
+    document.getElementById('language').value = currentChild.language || '';
+    document.getElementById('addrStreet').value = currentChild.addrStreet || '';
+    document.getElementById('addrStreet2').value = currentChild.addrStreet2 || '';
+    document.getElementById('addrCity').value = currentChild.addrCity || '';
+    document.getElementById('addrState').value = currentChild.addrState || '';
+    document.getElementById('addrZip').value = currentChild.addrZip || '';
     document.getElementById('interventionistNotes').value = currentChild.interventionistNotes || '';
     currentReminders = [...(currentChild.reminders || [])];
     displayReminders();
+    currentGoals = [...(currentChild.goals || [])];
+    displayGoals();
+    currentFamilyMembers = JSON.parse(JSON.stringify(currentChild.familyMembers || []));
+    displayFamilyMembers();
     currentClientUsers = JSON.parse(JSON.stringify(currentChild.clientUser || []));
     displayClientUsers();
   }
   checkForChanges();
+}
+
+// Put the open form back to its saved values after the user chooses Discard Changes
+function discardUnsavedChanges() {
+  if (document.getElementById('saveBtn').onclick === handleAccountSave) {
+    if (currentAccount) {
+      _populateAccountForm(currentAccount);
+    } else {
+      document.querySelector('#accountsPage .details-card').style.display = 'none';
+    }
+  } else if (currentChild) {
+    handleCancelClient();
+  } else {
+    document.getElementById('mainContent').style.display = 'none';
+  }
+  document.getElementById('savebar').style.display = 'none';
 }
 
 // Cancel account edits — restore inputs from currentAccount
@@ -2056,14 +2778,16 @@ function handleCancelAccount() {
   checkAccountForChanges();
 }
 
-// Show a confirm modal; calls onConfirm() if user clicks Delete
-function showConfirmModal(message, onConfirm) {
+// Show a confirm modal; calls onConfirm() if user clicks the OK button
+// (labelled Delete unless okLabel says otherwise)
+function showConfirmModal(message, onConfirm, okLabel = 'Delete') {
   const modal = document.getElementById('confirmModal');
   document.getElementById('confirmModalMessage').textContent = message;
   modal.style.display = 'flex';
 
   const okBtn = document.getElementById('confirmModalOkBtn');
   const cancelBtn = document.getElementById('confirmModalCancelBtn');
+  okBtn.textContent = okLabel;
 
   function close() {
     modal.style.display = 'none';
@@ -2079,9 +2803,10 @@ function showConfirmModal(message, onConfirm) {
   modal.addEventListener('click', handleBackdrop);
 }
 
-// Delete current client
+// Delete current client - admins only, and only with no session notes (10/7/26).
+// Manage: Client checks both again before deleting.
 function handleDeleteClient() {
-  if (!currentChild?.id) return;
+  if (!currentChild?.id || !isAppAdmin() || sessionNotes.length > 0) return;
   showConfirmModal(
     `Delete ${currentChild.firstName} ${currentChild.lastName}? This cannot be undone.`,
     () => {
@@ -2122,75 +2847,219 @@ function handleDeleteAccount() {
 }
 
 // Load dashboard - called by FileMaker with recent notes data
-function loadDashboard(data) {
-  let notes = data;
-  if (typeof data === 'string') {
-    try {
-      notes = JSON.parse(data);
-    } catch (e) {
-      console.error('loadDashboard: failed to parse data', e);
-      return;
-    }
+// ===== DASHBOARD: SESSION NOTES (9/16/26) =====
+// FileMaker's "Dashboard: Session Notes" script calls loadDashboardNotes() with
+//   { notes: [...], queue: [...], cutoff: "YYYY-MM-DD", me: { id, isSupervisor, isAdmin } }
+// notes  = last 30 days plus anything not yet locked (record-level access decides
+//          whose notes: own / team / everyone for admins)
+// queue  = notes locked and waiting on THIS user's supervisor signature
+const dashboardNotesState = { notes: [], queue: [], me: {}, filter: 'all', search: '' };
+
+function noteCompletion(note) {
+  const status = String(note.status || '').trim().toLowerCase();
+  if (status === 'void') return 'void';
+  if (status === 'final') return 'locked';
+  return 'open';
+}
+
+function renderDashboardNoteCard(note, { showSupervisorBadge = true } = {}) {
+  const clientName = escapeHtml(`${note.clientFirstName || ''} ${note.clientLastName || ''}`.trim() || 'Unnamed client');
+  const providerName = escapeHtml(`${note.eIFirstName || ''} ${note.eILastName || ''}`.trim());
+  // A FileMaker JSON error ("? * Line 1, Column 1, ...") saved into the field is not a credential
+  const rawCredentials = String(note.eICredentials || '').trim();
+  const credentialText = rawCredentials.startsWith('?') ? '' : escapeHtml(rawCredentials);
+  const credentials = credentialText ? `${providerName ? ' &middot; ' : ''}${credentialText}` : '';
+  const date = formatDisplayDate(note.date || '');
+  const noteId = escapeHtml(note.id || '');
+  const completion = noteCompletion(note);
+  const sessionStatus = String(note.sessionStatus || '').trim();
+  const revision = Number(note.revisionNumber) || 0;
+  const awaitingSupervisor = String(note.awaitingSupervisor) === '1';
+
+  const completionBadge = completion === 'locked'
+    ? '<span class="note-status note-status--final">Locked</span>'
+    : completion === 'void'
+      ? '<span class="note-status note-status--void">Void</span>'
+      : '<span class="note-status note-status--draft">Not completed</span>';
+
+  return `
+    <div class="note-item dashboard-note-item${completion === 'void' ? ' note-item--void' : ''}">
+      <div class="note-header">
+        <span class="dashboard-note-client">${clientName}</span>
+        <span class="note-date">${date}</span>
+      </div>
+      <div class="dashboard-note-provider">${providerName || credentials ? providerName + credentials : '<em>No interventionist recorded</em>'}</div>
+      <div class="dashboard-note-badges">
+        ${sessionStatus ? `<span class="note-session-status">${escapeHtml(sessionStatus)}</span>` : ''}
+        ${completionBadge}
+        ${showSupervisorBadge && awaitingSupervisor ? '<span class="note-status note-status--supervisor">Awaiting supervisor</span>' : ''}
+        ${revision ? `<span class="note-revision">Rev ${revision}</span>` : ''}
+        ${emailBadgeHtml(note)}
+      </div>
+      <div class="dashboard-note-actions">
+        <button class="btn-note-action" data-mode="viewClientDashboard" data-id="${noteId}">View Client</button>
+        <button class="btn-note-action btn-note-action--secondary" data-mode="viewSessionNoteDashboard" data-id="${noteId}">View Session Note</button>
+      </div>
+    </div>`;
+}
+
+function renderDashboardNotes() {
+  const { notes, queue, me, filter } = dashboardNotesState;
+  const search = dashboardNotesState.search.trim().toLowerCase();
+
+  // Supervisor queue
+  const queueWrap = document.getElementById('supervisorQueue');
+  const queueList = document.getElementById('supervisorQueueList');
+  if (queueWrap && queueList) {
+    queueWrap.hidden = !me.isSupervisor;
+    const count = document.getElementById('supervisorQueueCount');
+    if (count) count.textContent = queue.length ? `(${queue.length})` : '';
+    queueList.innerHTML = queue.length
+      ? queue.map(n => renderDashboardNoteCard(n, { showSupervisorBadge: false })).join('')
+      : '<div class="dashboard-empty">Nothing is waiting for your signature.</div>';
   }
 
-  if (!Array.isArray(notes)) {
-    console.error('loadDashboard: expected an array of notes');
-    return;
-  }
+  const title = document.getElementById('recentNotesTitle');
+  if (title) title.textContent = me.isAdmin ? 'All recent session notes' : 'Recent session notes';
+
+  // Counts ignore the search box so the filter buttons always show the totals
+  const counts = { all: notes.length, open: 0, locked: 0 };
+  notes.forEach(n => {
+    const c = noteCompletion(n);
+    if (c === 'open') counts.open += 1;
+    if (c === 'locked') counts.locked += 1;
+  });
+  document.querySelectorAll('.dashboard-count[data-count]').forEach(el => {
+    el.textContent = counts[el.dataset.count] ? `(${counts[el.dataset.count]})` : '';
+  });
+  document.querySelectorAll('.note-filter-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.filter === filter);
+  });
+
+  const visible = notes.filter(n => {
+    if (filter !== 'all' && noteCompletion(n) !== filter) return false;
+    if (!search) return true;
+    const hay = `${n.clientFirstName || ''} ${n.clientLastName || ''} ${n.eIFirstName || ''} ${n.eILastName || ''}`.toLowerCase();
+    return hay.includes(search);
+  });
 
   const list = document.getElementById('dashboardNotesList');
   if (!list) return;
-
-  if (notes.length === 0) {
-    list.innerHTML = `
-      <div class="empty-state">
+  list.innerHTML = visible.length
+    ? visible.map(n => renderDashboardNoteCard(n)).join('')
+    : `<div class="empty-state">
         <svg class="empty-icon" width="48" height="48" viewBox="0 0 48 48" fill="none">
           <rect x="10" y="8" width="28" height="32" rx="2" stroke="currentColor" stroke-width="2"/>
           <line x1="16" y1="16" x2="32" y2="16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
           <line x1="16" y1="22" x2="28" y2="22" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-          <line x1="16" y1="28" x2="32" y2="28" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
         </svg>
-        <p>No recent notes</p>
+        <p>${notes.length ? 'No session notes match' : 'No recent session notes'}</p>
       </div>`;
-  } else {
-    list.innerHTML = notes.map(note => {
-      const clientName = `${note.clientFirstName || ''} ${note.clientLastName || ''}`.trim();
-      const providerName = `${note.eIFirstName || ''} ${note.eILastName || ''}`.trim();
-      const credentials = note.eICredentials ? ` &middot; ${note.eICredentials}` : '';
-      const date = formatDisplayDate(note.date || note.noteDate || note.createdAt || '');
-      const noteText = note.note || '';
-      const noteId = note.id || '';
-      return `
-        <div class="note-item dashboard-note-item">
-          <div class="note-header">
-            <span class="dashboard-note-client">${clientName}</span>
-            <span class="note-date">${date}</span>
-          </div>
-          <div class="dashboard-note-provider">${providerName}${credentials}</div>
-          ${noteText ? `<div class="note-content">${noteText}</div>` : ''}
-          <div class="dashboard-note-actions">
-            <button class="btn-note-action" data-mode="viewClientDashboard" data-id="${noteId}">View Client</button>
-            <button class="btn-note-action btn-note-action--secondary" data-mode="viewSessionNoteDashboard" data-id="${noteId}">View Session Note</button>
-          </div>
-        </div>`;
-    }).join('');
+}
+
+let dashboardRefreshTimer = null;
+function endDashboardRefresh() {
+  clearTimeout(dashboardRefreshTimer);
+  const btn = document.getElementById('dashboardNotesRefreshBtn');
+  if (btn) {
+    btn.classList.remove('is-loading');
+    btn.disabled = false;
+  }
+}
+
+// Wired once - the lists are re-rendered many times
+let dashboardNotesWired = false;
+function wireDashboardNotes() {
+  if (dashboardNotesWired) return;
+  dashboardNotesWired = true;
+
+  const card = document.querySelector('.dashboard-notes-card');
+  if (card) {
+    card.addEventListener('click', (e) => {
+      const btn = e.target.closest('.btn-note-action');
+      if (btn) {
+        if (window.FileMaker) {
+          window.FileMaker.PerformScript('Manage: Client', JSON.stringify({ mode: btn.dataset.mode, id: btn.dataset.id }));
+        } else {
+          console.log('FileMaker not available -', btn.dataset.mode, btn.dataset.id);
+        }
+        return;
+      }
+      const filterBtn = e.target.closest('.note-filter-btn');
+      if (filterBtn) {
+        dashboardNotesState.filter = filterBtn.dataset.filter;
+        renderDashboardNotes();
+      }
+    });
+  }
+  // Refresh: re-runs the same FileMaker script that fills this list when the
+  // dashboard loads. Filter and search are kept - only the data is replaced.
+  const refreshBtn = document.getElementById('dashboardNotesRefreshBtn');
+  if (refreshBtn) {
+    refreshBtn.addEventListener('click', () => {
+      if (refreshBtn.classList.contains('is-loading')) return;
+      if (!window.FileMaker) {
+        console.log('FileMaker not available - would run Dashboard: Session Notes');
+        return;
+      }
+      refreshBtn.classList.add('is-loading');
+      refreshBtn.disabled = true;
+      // Never leave the button stuck if FileMaker does not answer
+      clearTimeout(dashboardRefreshTimer);
+      dashboardRefreshTimer = setTimeout(endDashboardRefresh, 15000);
+      window.FileMaker.PerformScript('Dashboard: Session Notes', '');
+    });
   }
 
-  switchPage('dashboard');
+  const search = document.getElementById('dashboardNoteSearch');
+  if (search) {
+    search.addEventListener('input', () => {
+      dashboardNotesState.search = search.value;
+      renderDashboardNotes();
+    });
+  }
+}
 
-  list.addEventListener('click', (e) => {
-    const btn = e.target.closest('.btn-note-action');
-    if (!btn) return;
-    const mode = btn.dataset.mode;
-    const id = btn.dataset.id;
-    if (window.FileMaker) {
-      window.FileMaker.PerformScript('Manage: Client', JSON.stringify({ mode, id }));
+function loadDashboardNotes(payload) {
+  let data = payload;
+  if (typeof payload === 'string') {
+    try {
+      data = JSON.parse(payload);
+    } catch (e) {
+      console.error('loadDashboardNotes: failed to parse payload', e);
+      return;
     }
-  });
+  }
+  data = data || {};
+  wireDashboardNotes();
+
+  const byDateDesc = (a, b) => String(b.date || '').localeCompare(String(a.date || ''));
+  dashboardNotesState.notes = (Array.isArray(data.notes) ? data.notes : []).slice().sort(byDateDesc);
+  dashboardNotesState.queue = (Array.isArray(data.queue) ? data.queue : []).slice().sort(byDateDesc);
+  dashboardNotesState.me = data.me || {};
+  updateExportBtn();
+  if (data.sqlError) console.error('loadDashboardNotes: FileMaker reported an SQL error building the note list');
+  renderDashboardNotes();
+  endDashboardRefresh();
+}
+
+// Older FileMaker scripts call loadDashboard() with a bare array of notes
+function loadDashboard(data) {
+  let notes = data;
+  if (typeof data === 'string') {
+    try { notes = JSON.parse(data); } catch (e) { notes = []; }
+  }
+  loadDashboardNotes({ notes: Array.isArray(notes) ? notes : [] });
+  switchPage('dashboard');
 }
 
 // Load client list - alternative dashboard for roles that show a client roster
-function loadClientList(data, offline) {
+// assignments (optional, 10/12/26): ClientUser rows from ExecuteSQL as
+// "client_Id<TAB>userFirstName<TAB>userLastName" lines, so the roster can be
+// searched by interventionist as well as by client name.
+const dashboardClientsState = { clients: [], search: '', wired: false };
+
+function loadClientList(data, offline, assignments) {
   let clients = data;
   if (typeof data === 'string') {
     try {
@@ -2206,60 +3075,101 @@ function loadClientList(data, offline) {
     return;
   }
 
-  const syncBtn = document.getElementById('syncBtn');
-  if (syncBtn) {
-    syncBtn.style.display = Number(offline) === 1 ? '' : 'none';
-  }
+  const offlineBadge = document.getElementById('offlineBadge');
+  isOfflineMode = Number(offline) === 1;
+  if (offlineBadge) offlineBadge.style.display = isOfflineMode ? '' : 'none';
+  updateExportBtn();
 
-  const sorted = [...clients].sort((a, b) => {
+  // client __ID -> interventionist names
+  const byClient = {};
+  String(assignments || '').split(/\r\n|\r|\n/).forEach(line => {
+    const [clientId, first, last] = line.split('\t');
+    const name = `${(first || '').trim()} ${(last || '').trim()}`.trim();
+    if (!clientId || !name) return;
+    const names = byClient[clientId] || (byClient[clientId] = []);
+    if (!names.includes(name)) names.push(name);
+  });
+
+  dashboardClientsState.clients = [...clients].sort((a, b) => {
     const last = (a.lastName || '').trim().localeCompare((b.lastName || '').trim());
     if (last !== 0) return last;
     return (a.firstName || '').trim().localeCompare((b.firstName || '').trim());
+  }).map(client => ({ ...client, interventionists: byClient[client.__ID] || [] }));
+
+  wireDashboardClients();
+  renderDashboardClients();
+  switchPage('dashboard');
+}
+
+function wireDashboardClients() {
+  if (dashboardClientsState.wired) return;
+  const list = document.getElementById('dashboardClientsList');
+  const search = document.getElementById('dashboardClientSearch');
+  if (!list) return;
+  dashboardClientsState.wired = true;
+
+  list.addEventListener('click', (e) => {
+    const btn = e.target.closest('.client-list-item');
+    if (!btn) return;
+    if (window.FileMaker) {
+      window.FileMaker.PerformScript('Manage: Client', JSON.stringify({ mode: 'selectClient', id: btn.dataset.id, rid: btn.dataset.rid }));
+    }
   });
 
-  const cardHeader = document.querySelector('.dashboard-notes-card .card-header h2');
-  if (cardHeader) {
-    cardHeader.innerHTML = `
-      <svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="none" style="vertical-align:-2px;margin-right:6px">
-        <circle cx="8" cy="5" r="3" stroke="currentColor" stroke-width="2"/>
-        <path d="M2 14c0-3.314 2.686-5 6-5s6 1.686 6 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-      </svg>
-      Clients`;
+  if (search) {
+    search.addEventListener('input', () => {
+      dashboardClientsState.search = search.value;
+      renderDashboardClients();
+    });
   }
+}
 
-  const list = document.getElementById('dashboardNotesList');
+function renderDashboardClients() {
+  const list = document.getElementById('dashboardClientsList');
   if (!list) return;
 
-  if (sorted.length === 0) {
+  const terms = dashboardClientsState.search.toLowerCase().split(/\s+/).filter(Boolean);
+  const nameOf = c => `${(c.firstName || '').trim()} ${(c.lastName || '').trim()}`.toLowerCase();
+  const matches = (text) => terms.every(t => text.includes(t));
+
+  // Match on the client's name, or on any one interventionist's full name
+  // (so "jane smith" finds Jane Smith's caseload, not clients named Jane)
+  const rows = [];
+  dashboardClientsState.clients.forEach(client => {
+    if (!terms.length || matches(nameOf(client))) {
+      rows.push({ client, matchedBy: [] });
+      return;
+    }
+    const matchedBy = client.interventionists.filter(n => matches(n.toLowerCase()));
+    if (matchedBy.length) rows.push({ client, matchedBy });
+  });
+
+  if (rows.length === 0) {
     list.innerHTML = `
       <div class="empty-state">
         <svg class="empty-icon" width="48" height="48" viewBox="0 0 48 48" fill="none">
           <circle cx="24" cy="18" r="8" stroke="currentColor" stroke-width="2"/>
           <path d="M8 42c0-8.837 7.163-14 16-14s16 5.163 16 14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
         </svg>
-        <p>No clients found</p>
+        <p>${terms.length ? 'No matching clients' : 'No clients found'}</p>
       </div>`;
-  } else {
-    list.innerHTML = `<div class="client-list-grid">${
-      sorted.map(client => {
-        const lastName = (client.lastName || '').trim();
-        const firstName = (client.firstName || '').trim();
-        const id = client.__ID || '';
-        const rid = client.rid || '';
-        return `<button class="client-list-item" data-id="${id}" data-rid="${rid}">${lastName}, ${firstName}</button>`;
-      }).join('')
-    }</div>`;
-
-    list.querySelector('.client-list-grid').addEventListener('click', (e) => {
-      const btn = e.target.closest('.client-list-item');
-      if (!btn) return;
-      if (window.FileMaker) {
-        window.FileMaker.PerformScript('Manage: Client', JSON.stringify({ mode: 'selectClient', id: btn.dataset.id, rid: btn.dataset.rid }));
-      }
-    });
+    return;
   }
 
-  switchPage('dashboard');
+  list.innerHTML = `<div class="client-list-grid">${
+    rows.map(({ client, matchedBy }) => {
+      const lastName = escapeHtml((client.lastName || '').trim());
+      const firstName = escapeHtml((client.firstName || '').trim());
+      const id = escapeHtml(client.__ID || '');
+      const rid = escapeHtml(client.rid || '');
+      const title = client.interventionists.length ? ` title="${escapeHtml(client.interventionists.join(', '))}"` : '';
+      const via = matchedBy.length ? `<span class="client-list-via">${escapeHtml(matchedBy.join(', '))}</span>` : '';
+      // Only admins can see an inactive child, so this tag only ever shows for them
+      const inactive = String(client.status || '').trim().toLowerCase() === 'inactive'
+        ? '<span class="client-list-inactive">Inactive</span>' : '';
+      return `<button class="client-list-item${inactive ? ' is-inactive' : ''}" data-id="${id}" data-rid="${rid}"${title}>${lastName}, ${firstName}${inactive}${via}</button>`;
+    }).join('')
+  }</div>`;
 }
 
 // Expose accounts functions to FileMaker
@@ -2286,9 +3196,89 @@ window.renderInterface = renderInterface;
 window.setUserList = setUserList;
 window.loadChild = loadChild;
 window.displaySearchResults = displaySearchResults;
+
+// Re-render ONLY the Session Notes list. FileMaker calls this after a session
+// note is completed in its own window, so the row picks up its new status.
+// Deliberately not renderInterface(): a full re-render would overwrite anything
+// the user has typed into the client form but not yet saved.
+// Accepts the client's asJSON, a { sessionNotes: [...] } object, or a bare array.
+window.refreshSessionNotes = function(payload) {
+  try {
+    const data = typeof payload === 'string' ? JSON.parse(payload) : (payload || {});
+    const notes = Array.isArray(data) ? data : (data.sessionNotes || data.notes || []);
+    displaySessionNotes(notes);
+    console.log('Session notes refreshed:', Array.isArray(notes) ? notes.length : 0);
+  } catch (error) {
+    console.error('refreshSessionNotes failed:', error, payload);
+  } finally {
+    endClientNotesRefresh();
+  }
+};
+
+// ===== CLIENT SESSION NOTES: REFRESH BUTTON (9/23/26) =====
+// The list is only pushed when the client loads (or a note window closes), so a
+// note sealed / emailed / signed elsewhere keeps its old badge until reloaded.
+// Manage: Client (refreshSessionNotes) re-reads this client's notes with
+// ExecuteSQL and hands them back to window.refreshSessionNotes above. Only the
+// list is replaced - unsaved edits in the client form are left alone.
+let clientNotesRefreshTimer = null;
+function endClientNotesRefresh() {
+  clearTimeout(clientNotesRefreshTimer);
+  const btn = document.getElementById('clientNotesRefreshBtn');
+  if (btn) {
+    btn.classList.remove('is-loading');
+    btn.disabled = false;
+  }
+}
+
+function wireClientNotesRefresh() {
+  const btn = document.getElementById('clientNotesRefreshBtn');
+  if (!btn || btn.dataset.wired) return;
+  btn.dataset.wired = '1';
+  btn.addEventListener('click', () => {
+    if (btn.classList.contains('is-loading')) return;
+    const id = currentChild && currentChild.id ? currentChild.id : '';
+    if (!window.FileMaker) {
+      console.log('FileMaker not available - would run Manage: Client refreshSessionNotes for', id);
+      return;
+    }
+    btn.classList.add('is-loading');
+    btn.disabled = true;
+    // Never leave the button stuck if FileMaker does not answer
+    clearTimeout(clientNotesRefreshTimer);
+    clientNotesRefreshTimer = setTimeout(endClientNotesRefresh, 15000);
+    window.FileMaker.PerformScript('Manage: Client', JSON.stringify({ mode: 'refreshSessionNotes', id }));
+  });
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', wireClientNotesRefresh);
+} else {
+  wireClientNotesRefresh();
+}
 window.updateClientId = updateClientId;
 window.loadDashboard = loadDashboard;
 window.loadClientList = loadClientList;
+window.clientStatusUpdated = clientStatusUpdated;
+window.reinstateLoaded = reinstateLoaded;
+window.reinstateDone = reinstateDone;
+window.loadDashboardNotes = loadDashboardNotes;
+
+// App version (MirrorSync::DatabaseVersion) in the header, so users can see
+// whether their copy - especially an offline iPad copy - is up to date.
+function setAppVersion(version) {
+  const badge = document.getElementById('appVersionBadge');
+  if (!badge) return;
+  const v = String(version || '').trim();
+  // ExecuteSQL returns "?" on an error - show nothing rather than "v?"
+  if (!v || v.startsWith('?')) {
+    badge.hidden = true;
+    return;
+  }
+  badge.textContent = /^v/i.test(v) ? v : 'v' + v;
+  badge.hidden = false;
+}
+window.setAppVersion = setAppVersion;
 
 // Initialize on load
 document.addEventListener('DOMContentLoaded', () => {

@@ -1,0 +1,46 @@
+Hand edits for client / service status (10/21/26)
+=================================================
+
+A. Client::asJSON - add these two lines before the closing ")":
+
+;["status"; Client::status ;JSONString]
+;["inactiveServices"; Client::inactiveServices ;JSONString]
+
+
+B. Client::asJSONSearch - add this line before the closing ")":
+
+;["status"; Client::status ;JSONString]
+
+
+C. ClientUser::asJSON - add this line before the closing ")":
+
+;["serviceKey"; If ( IsEmpty ( ClientUser::userId ) ; "" ; ClientUser::userId & "|" & If ( IsEmpty ( ClientUser::method ) ; ClientUser::methodAbbr ; ClientUser::method ) ) ;JSONString]
+
+
+D. Manage: Client, "save" branch - stop the page's save from writing the status fields.
+   Change the calculation of
+
+     If [ $input ≠ "id" and $input ≠ "mode" and $input ≠ "clientUser" ]
+
+   to
+
+     $input ≠ "id" and $input ≠ "mode" and $input ≠ "clientUser" and $input ≠ "status" and $input ≠ "inactiveServices" and $input ≠ "statusLog"
+
+
+For reference - the xuserIds rebuild used in snippets 02 and 03:
+
+Let ( [
+  ~inactive = Client::inactiveServices ;
+  ~rows = ExecuteSQL ( "SELECT \"userId\", \"method\", \"methodAbbr\" FROM \"ClientUser\" WHERE \"client_Id\" = ?" ; Char ( 9 ) ; "" ; Client::__ID ) ;
+  ~rows = If ( Left ( ~rows ; 1 ) = "?" ; "" ; ~rows )
+] ;
+  If ( Client::status = "Inactive" ; "" ;
+    While ( [ ~i = 0 ; ~n = ValueCount ( ~rows ) ; ~out = "" ] ; ~i < ~n ; [
+      ~i = ~i + 1 ;
+      ~f = Substitute ( GetValue ( ~rows ; ~i ) ; Char ( 9 ) ; ¶ ) ;
+      ~id = GetValue ( ~f ; 1 ) ;
+      ~key = ~id & "|" & If ( IsEmpty ( GetValue ( ~f ; 2 ) ) ; GetValue ( ~f ; 3 ) ; GetValue ( ~f ; 2 ) ) ;
+      ~out = If ( IsEmpty ( ~id ) or not IsEmpty ( FilterValues ( ~inactive ; ~key ) ) ; ~out ; List ( ~out ; ~id ) )
+    ] ; ~out )
+  )
+)

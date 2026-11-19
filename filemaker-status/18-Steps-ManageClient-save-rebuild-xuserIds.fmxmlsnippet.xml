@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<fmxmlsnippet type="FMObjectList">
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>10/26/26: Rebuild who can see this child straight away, with the same rule as Update Records For Security, so a newly added interventionist sees the child without waiting for that script.</Text></Step>
+<Step enable="True" id="75" name="Commit Records/Requests"><NoInteract state="True"/><Option state="False"/><ESSForceCommit state="False"/><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="6" name="Go to Layout"><DisableStepCollapsed state="False"/><LayoutDestination value="SelectedLayout"/><Layout id="9" name="Client - Processing"/></Step>
+<Step enable="True" id="68" name="If"><DisableStepCollapsed state="False"/><Restore state="False"/><Calculation><![CDATA[Client::__ID = $data]]></Calculation></Step>
+<Step enable="True" id="76" name="Set Field"><DisableStepCollapsed state="False"/><Calculation><![CDATA[Let ( [
+  ~inactive = Client::inactiveServices ;
+  ~rows = ExecuteSQL ( "SELECT \"userId\", \"method\", \"methodAbbr\" FROM \"ClientUser\" WHERE \"client_Id\" = ?" ; Char ( 9 ) ; "" ; Client::__ID ) ;
+  ~rows = If ( Left ( ~rows ; 1 ) = "?" ; "" ; ~rows )
+] ;
+  If ( Client::status = "Inactive" ; "" ;
+    While ( [ ~i = 0 ; ~n = ValueCount ( ~rows ) ; ~out = "" ] ; ~i < ~n ; [
+      ~i = ~i + 1 ;
+      ~f = Substitute ( GetValue ( ~rows ; ~i ) ; Char ( 9 ) ; ¶ ) ;
+      ~id = GetValue ( ~f ; 1 ) ;
+      ~key = ~id & "|" & If ( IsEmpty ( GetValue ( ~f ; 2 ) ) ; GetValue ( ~f ; 3 ) ; GetValue ( ~f ; 2 ) ) ;
+      ~out = If ( IsEmpty ( ~id ) or not IsEmpty ( FilterValues ( ~inactive ; ~key ) ) ; ~out ; List ( ~out ; ~id ) )
+    ] ; ~out )
+  )
+)]]></Calculation><Field table="Client" id="47" name="xuserIds"/></Step>
+<Step enable="True" id="75" name="Commit Records/Requests"><NoInteract state="True"/><Option state="False"/><ESSForceCommit state="False"/><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="70" name="End If"><DisableStepCollapsed state="False"/></Step>
+<Step enable="True" id="89" name="# (comment)"><DisableStepCollapsed state="False"/><Restore state="False"/><Text>END rebuild xuserIds</Text></Step>
+</fmxmlsnippet>
