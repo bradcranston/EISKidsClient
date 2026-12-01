@@ -3133,15 +3133,18 @@ function renderDashboardClients() {
   const matches = (text) => terms.every(t => text.includes(t));
 
   // Match on the client's name, or on any one interventionist's full name
-  // (so "jane smith" finds Jane Smith's caseload, not clients named Jane)
+  // (so "jane smith" finds Jane Smith's caseload, not clients named Jane).
+  // Check the interventionists even when the client's own name matches, so a
+  // child who shares a last name with the searched interventionist still
+  // shows her under his name (e.g. "O'Connor, Chase" for Courtney O'Connor).
   const rows = [];
   dashboardClientsState.clients.forEach(client => {
-    if (!terms.length || matches(nameOf(client))) {
+    if (!terms.length) {
       rows.push({ client, matchedBy: [] });
       return;
     }
     const matchedBy = client.interventionists.filter(n => matches(n.toLowerCase()));
-    if (matchedBy.length) rows.push({ client, matchedBy });
+    if (matchedBy.length || matches(nameOf(client))) rows.push({ client, matchedBy });
   });
 
   if (rows.length === 0) {
