@@ -497,6 +497,16 @@ function initInterface() {
     }
   });
 
+  // Client File Filing report (12/3/26): admins only. Opens in its own FileMaker window.
+  document.getElementById('clientFileFilingBtn').addEventListener('click', () => {
+    if (!isAppAdmin()) return;
+    if (window.FileMaker) {
+      window.FileMaker.PerformScript('Report: Client File Filing', '');
+    } else {
+      console.log('FileMaker not available - Report: Client File Filing');
+    }
+  });
+
   // Header back button
   document.getElementById('backBtn').addEventListener('click', () => {
     const clientsPage = document.getElementById('clientsPage');
@@ -1825,6 +1835,9 @@ function updateExportBtn() {
   // Unsigned Held Notes reads every note, which only the server has.
   const unsignedBtn = document.getElementById('unsignedHeldNotesBtn');
   if (unsignedBtn) unsignedBtn.style.display = isAppAdmin() && !isOfflineMode ? '' : 'none';
+  // Client File Filing reads every note and the K: results, which only the server has.
+  const filingBtn = document.getElementById('clientFileFilingBtn');
+  if (filingBtn) filingBtn.style.display = isAppAdmin() && !isOfflineMode ? '' : 'none';
 }
 
 function updateDeleteClientBtn() {
