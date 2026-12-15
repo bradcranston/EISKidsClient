@@ -902,13 +902,16 @@ function handleExport() {
   const exportTypeEl = document.querySelector('input[name="exportType"]:checked');
   const exportType = exportTypeEl ? exportTypeEl.value : 'sessionNotes';
   const isPayroll = exportType === 'payroll' || exportType === 'payrollNew';
+  const isVoided = exportType === 'voidedNotes' || exportType === 'voidedNotesNew';
   const mode = isPayroll ? 'exportPayroll'
-    : exportType === 'voidedNotes' ? 'exportVoidedNotes'
+    : isVoided ? 'exportVoidedNotes'
     : 'exportSessionNotes';
 
   let payload = { mode };
   // New Only skips notes already sent on an earlier payroll export
   if (isPayroll) payload.newOnly = exportType === 'payrollNew';
+  // New Only skips voids already sent on an earlier Voided Notes Report
+  if (isVoided) payload.newOnly = exportType === 'voidedNotesNew';
 
   if (exportType !== 'sessionNotes') {
     const startDate = document.getElementById('exportStartDate').value;

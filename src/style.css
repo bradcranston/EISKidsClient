@@ -1321,7 +1321,8 @@ select.cu-input {
 
 .export-type-group {
   display: flex;
-  gap: 20px;
+  flex-direction: column;
+  gap: 10px;
   margin-bottom: 16px;
 }
 
