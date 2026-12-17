@@ -282,8 +282,9 @@ function initInterface() {
     const exportType = exportTypeEl ? exportTypeEl.value : 'sessionNotes';
     const dateGroup = document.querySelector('.export-date-group');
     if (dateGroup) {
-      // Voided Notes Report filters on the date each note was voided
-      dateGroup.style.display = exportType === 'sessionNotes' ? 'none' : 'grid';
+      // Voided Notes Report filters on the date each note was voided.
+      // Contractor Invoices (New Only) takes no dates (12/14/26 HS 128359).
+      dateGroup.style.display = exportType === 'sessionNotes' || exportType === 'contractorInvoices' ? 'none' : 'grid';
     }
   };
 
@@ -391,6 +392,7 @@ function initInterface() {
     if (e.key === 'Enter') addGoal();
   });
   document.getElementById('interventionistNotes').addEventListener('input', checkForChanges);
+  document.getElementById('myNotes').addEventListener('input', onMyNotesInput);
   document.getElementById('ifspStartDate').addEventListener('input', checkForChanges);
   document.getElementById('language').addEventListener('input', checkForChanges);
   document.getElementById('addrStreet').addEventListener('input', checkForChanges);
@@ -504,6 +506,17 @@ function initInterface() {
       window.FileMaker.PerformScript('Report: Client File Filing', '');
     } else {
       console.log('FileMaker not available - Report: Client File Filing');
+    }
+  });
+
+  // Client Check report (12/3/26): admins only, online only. Opens in its own FileMaker window.
+  // Folded into source 12/17/26 from the "Dev - Patch Client menu: Client Check" patch.
+  document.getElementById('clientCheckBtn').addEventListener('click', () => {
+    if (!isAppAdmin()) return;
+    if (window.FileMaker) {
+      window.FileMaker.PerformScript('Report: Client Check', '');
+    } else {
+      console.log('FileMaker not available - Report: Client Check');
     }
   });
 
@@ -777,6 +790,19 @@ function handleSave() {
     interventionistNotes: interventionistNotes
   };
 
+  // 12/3/26: DOB can be typed when the record has none (hand-made or new client).
+  // dob-entry.js marks a typed value with data-eis-typed and supplies __eisDobNorm.
+  const dobEl = document.getElementById('dob');
+  const typedDob = dobEl && dobEl.dataset.eisTyped === '1' && !dobEl.readOnly ? dobEl.value.trim() : '';
+  if (typedDob) {
+    const normalized = window.__eisDobNorm ? window.__eisDobNorm(typedDob) : typedDob;
+    if (!normalized) {
+      showModal('Please enter the date of birth as MM/DD/YYYY');
+      return false;
+    }
+    childData.dob = normalized;
+  }
+
   // Call FileMaker script to save
   if (window.FileMaker) {
     window.FileMaker.PerformScript('Manage: Client', JSON.stringify(childData));
@@ -903,7 +929,11 @@ function handleExport() {
   const exportType = exportTypeEl ? exportTypeEl.value : 'sessionNotes';
   const isPayroll = exportType === 'payroll' || exportType === 'payrollNew';
   const isVoided = exportType === 'voidedNotes' || exportType === 'voidedNotesNew';
+  // Contractor Invoices (New Only), 12/14/26 HS 128359: no date range; FileMaker
+  // sends every finalized note not on an earlier contractor export.
+  const isContractor = exportType === 'contractorInvoices';
   const mode = isPayroll ? 'exportPayroll'
+    : isContractor ? 'exportContractorInvoices'
     : isVoided ? 'exportVoidedNotes'
     : 'exportSessionNotes';
 
@@ -913,7 +943,7 @@ function handleExport() {
   // New Only skips voids already sent on an earlier Voided Notes Report
   if (isVoided) payload.newOnly = exportType === 'voidedNotesNew';
 
-  if (exportType !== 'sessionNotes') {
+  if (exportType !== 'sessionNotes' && !isContractor) {
     const startDate = document.getElementById('exportStartDate').value;
     const endDate = document.getElementById('exportEndDate').value;
 
@@ -1509,41 +1539,152 @@ function updateClientId(clientId) {
   console.log('Interface updated with client ID:', currentChild);
 }
 
+// ===== REMINDERS (1.7.8, 12/17/26) =====
+// An entry is a plain string (everyone on the child sees it) or, from 1.7.8,
+// { text, for, forName } addressed to one interventionist by staff ID.
+// Admins see and add every kind; everyone else sees shared reminders plus
+// their own, and adds shared ones. Targeted reminders still sync to every
+// device on the child: they are filtered on screen, not secret.
+// Entries this user cannot see stay in currentReminders, so a save keeps them.
+function reminderText(entry) {
+  if (entry && typeof entry === 'object') return String(entry.text || '');
+  return String(entry ?? '');
+}
+
+function reminderTarget(entry) {
+  return entry && typeof entry === 'object' ? String(entry.for || '') : '';
+}
+
+function reminderVisible(entry) {
+  const target = reminderTarget(entry);
+  return !target || isAppAdmin() || target === myStaffId();
+}
+
+// Interventionists on this child, for the admin "For" picker: [{ id, name }]
+function reminderRecipients() {
+  const seen = new Map();
+  (currentClientUsers || []).forEach(cu => {
+    const id = String(cu.userId || '');
+    if (!id || seen.has(id)) return;
+    const u = currentUserList.find(x => String(x.staffId || x.userId || '') === id);
+    const name = u ? `${u.firstName || ''} ${u.lastName || ''}`.trim() : String(cu.user || '').trim();
+    seen.set(id, { id, name: name || id });
+  });
+  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function renderReminderFor() {
+  const sel = document.getElementById('reminderFor');
+  if (!sel) return;
+  if (!isAppAdmin()) {
+    sel.hidden = true;
+    sel.value = '';
+    return;
+  }
+  const keep = sel.value;
+  const people = reminderRecipients();
+  sel.innerHTML = '<option value="">For: Everyone</option>' +
+    people.map(p => `<option value="${escapeHtml(p.id)}">For: ${escapeHtml(p.name)}</option>`).join('');
+  sel.value = people.some(p => p.id === keep) ? keep : '';
+  sel.hidden = people.length === 0;
+}
+
 // Display reminders list
 function displayReminders() {
+  renderReminderFor();
   const list = document.getElementById('remindersList');
   if (!list) return;
-  if (!currentReminders || currentReminders.length === 0) {
+  const me = myStaffId();
+  const shown = (currentReminders || [])
+    .map((entry, index) => ({ entry, index }))
+    .filter(({ entry }) => reminderVisible(entry) && reminderText(entry).trim() !== '');
+  if (shown.length === 0) {
     list.innerHTML = '';
     return;
   }
-  list.innerHTML = currentReminders.map((text, i) => `
-    <div class="reminder-item">
-      <span class="reminder-text">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</span>
-      <button class="reminder-delete-btn" aria-label="Delete reminder" onclick="window.deleteReminder(${i})">&#x2715;</button>
-    </div>
-  `).join('');
+  list.innerHTML = shown.map(({ entry, index }) => {
+    const target = reminderTarget(entry);
+    let tag = '';
+    if (target) {
+      const label = target === me ? 'For you' : `For ${entry.forName || target}`;
+      tag = `<span class="reminder-for-tag">${escapeHtml(label)}</span>`;
+    }
+    return `
+    <div class="reminder-item${target ? ' reminder-item-targeted' : ''}">
+      <span class="reminder-text">${tag}${escapeHtml(reminderText(entry))}</span>
+      <button class="reminder-delete-btn" aria-label="Delete reminder" onclick="window.deleteReminder(${index})">&#x2715;</button>
+    </div>`;
+  }).join('');
 }
 
-// Add a reminder
+// Add a reminder. Admins may address it to one interventionist.
 function addReminder() {
   const input = document.getElementById('reminderInput');
   const text = input.value.trim();
   if (!text) return;
-  currentReminders.push(text);
+  const sel = document.getElementById('reminderFor');
+  const target = isAppAdmin() && sel && !sel.hidden ? sel.value : '';
+  if (target) {
+    const person = reminderRecipients().find(p => p.id === target);
+    currentReminders.push({ text, for: target, forName: person ? person.name : '' });
+  } else {
+    currentReminders.push(text);
+  }
   input.value = '';
   displayReminders();
   checkForChanges();
 }
 
-// Delete a reminder by index
+// Delete a reminder by its index in currentReminders (not its place on screen)
 function deleteReminder(index) {
+  const entry = currentReminders[index];
+  if (entry === undefined || !reminderVisible(entry)) return;
   currentReminders.splice(index, 1);
   displayReminders();
   checkForChanges();
 }
 
 window.deleteReminder = deleteReminder;
+
+// ===== MY NOTES (1.7.8, 12/17/26) =====
+// Private notes live on this user's own ClientUser rows (ClientUser::notes).
+// The Interventionist privilege set shows each person only their own rows, so
+// other interventionists never receive them; admins can see all rows.
+// One person can have several rows on a child (one per service): the box
+// shows the first non-empty one and an edit writes the same text to all.
+// Hidden when the user has no row here, or the file predates 1.7.8 (its
+// ClientUser::asJSON sends no "notes" key, so there is nowhere to save).
+function myClientUserRows() {
+  const me = myStaffId();
+  if (!me) return [];
+  return (currentClientUsers || []).filter(cu => String(cu.userId || '') === me);
+}
+
+function privateNotesSupported() {
+  return (currentClientUsers || []).some(cu => cu.__ID && Object.prototype.hasOwnProperty.call(cu, 'notes'));
+}
+
+function renderMyNotes() {
+  const card = document.getElementById('myNotesCard');
+  const box = document.getElementById('myNotes');
+  if (!card || !box) return;
+  const rows = myClientUserRows();
+  const show = !!currentChild?.id && rows.length > 0 && privateNotesSupported();
+  card.hidden = !show;
+  if (!show) {
+    box.value = '';
+    return;
+  }
+  const text = (rows.find(cu => String(cu.notes || '').trim() !== '') || {}).notes || '';
+  if (document.activeElement !== box) box.value = text;
+}
+
+function onMyNotesInput() {
+  const box = document.getElementById('myNotes');
+  if (!box) return;
+  myClientUserRows().forEach(cu => { cu.notes = box.value; });
+  checkForChanges();
+}
 
 // Display goals list
 function displayGoals() {
@@ -1711,6 +1852,8 @@ function displayClientUsers() {
   if (!list) return;
   if (!currentClientUsers || currentClientUsers.length === 0) {
     list.innerHTML = '<p class="client-users-empty">No service providers on record.</p>';
+    renderMyNotes();
+    renderReminderFor();
     return;
   }
   const esc = s => (s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -1718,16 +1861,19 @@ function displayClientUsers() {
 
   const userOptions = currentUserList.map(u => {
     const name = `${u.firstName || ''} ${u.lastName || ''}`.trim();
-    return { id: u.staffId || u.userId || u.__ID, name };
+    // 12/7/26 HS 128301: Inactive accounts drop out of the picker, except on a row that already has them.
+    return { id: u.staffId || u.userId || u.__ID, name, inactive: String(u.status || '').toLowerCase() === 'inactive' };
   });
 
   const isAdmin = isAppAdmin();
 
   list.innerHTML = currentClientUsers.map((cu, i) => {
     const selectedId = cu.userId || '';
-    const optionsHtml = userOptions.map(u =>
-      `<option value="${esc(u.id)}"${u.id === selectedId ? ' selected' : ''}>${esc(u.name)}</option>`
-    ).join('');
+    const optionsHtml = userOptions
+      .filter(u => !u.inactive || u.id === selectedId)
+      .map(u =>
+        `<option value="${esc(u.id)}"${u.id === selectedId ? ' selected' : ''}>${esc(u.name)}${u.inactive ? ' (inactive)' : ''}</option>`
+      ).join('');
     const inactive = isServiceInactive(cu);
     // A finished service takes no new notes from the interventionist; admins can still add a late one.
     const addNoteHidden = inactive && !isAdmin ? ' style="visibility:hidden"' : '';
@@ -1757,6 +1903,9 @@ function displayClientUsers() {
   }).join('');
   // The admin "Preferred by" lines name these interventionists.
   if (isAdmin) displayFamilyMembers();
+  // 1.7.8: My notes and the reminder "For" list follow the provider rows.
+  renderMyNotes();
+  renderReminderFor();
 }
 
 // Add an empty service provider row
@@ -1841,6 +1990,9 @@ function updateExportBtn() {
   // Client File Filing reads every note and the K: results, which only the server has.
   const filingBtn = document.getElementById('clientFileFilingBtn');
   if (filingBtn) filingBtn.style.display = isAppAdmin() && !isOfflineMode ? '' : 'none';
+  // Client Check reads every client and sync record, which only the server has.
+  const checkBtn = document.getElementById('clientCheckBtn');
+  if (checkBtn) checkBtn.style.display = isAppAdmin() && !isOfflineMode ? '' : 'none';
 }
 
 function updateDeleteClientBtn() {
@@ -2215,7 +2367,9 @@ function updateSupervisorFields(account) {
   if (hasCOTA) {
     const supervisors = supervisorSource().filter(a => {
       const r = Array.isArray(a.role) ? a.role : (a.role ? [a.role] : []);
-      return r.includes('COTA Supervisor');
+      // 12/7/26 HS 128301: skip Inactive supervisors unless this account already has one.
+      return r.includes('COTA Supervisor') &&
+        (String(a.status || '').toLowerCase() !== 'inactive' || (a.__ID || a.id) === (account?.cotaSupervisorId || ''));
     });
     const currentVal = account?.cotaSupervisorId || '';
     cotaSelect.innerHTML = '<option value="">Select COTA Supervisor…</option>' +
@@ -2234,7 +2388,9 @@ function updateSupervisorFields(account) {
   if (hasCF) {
     const supervisors = supervisorSource().filter(a => {
       const r = Array.isArray(a.role) ? a.role : (a.role ? [a.role] : []);
-      return r.includes('CF Supervisor');
+      // 12/7/26 HS 128301: skip Inactive supervisors unless this account already has one.
+      return r.includes('CF Supervisor') &&
+        (String(a.status || '').toLowerCase() !== 'inactive' || (a.__ID || a.id) === (account?.cfSupervisorId || ''));
     });
     const currentVal = account?.cfSupervisorId || '';
     cfSelect.innerHTML = '<option value="">Select CF Supervisor…</option>' +
@@ -2866,7 +3022,7 @@ function handleDeleteAccount() {
 // ===== DASHBOARD: SESSION NOTES (9/16/26) =====
 // FileMaker's "Dashboard: Session Notes" script calls loadDashboardNotes() with
 //   { notes: [...], queue: [...], cutoff: "YYYY-MM-DD", me: { id, isSupervisor, isAdmin } }
-// notes  = last 30 days plus anything not yet locked (record-level access decides
+// notes  = last 7 days (12/16/26; was 30) plus anything not yet locked (record-level access decides
 //          whose notes: own / team / everyone for admins)
 // queue  = notes locked and waiting on THIS user's supervisor signature
 const dashboardNotesState = { notes: [], queue: [], me: {}, filter: 'all', search: '' };
@@ -3023,7 +3179,8 @@ function wireDashboardNotes() {
       // Never leave the button stuck if FileMaker does not answer
       clearTimeout(dashboardRefreshTimer);
       dashboardRefreshTimer = setTimeout(endDashboardRefresh, 15000);
-      window.FileMaker.PerformScript('Dashboard: Session Notes', '');
+      // Keep the range the user has loaded (since grows with Load older notes)
+      window.FileMaker.PerformScript('Dashboard: Session Notes', JSON.stringify({ since: dashboardNotesState.since || '' }));
     });
   }
 
@@ -3053,10 +3210,81 @@ function loadDashboardNotes(payload) {
   dashboardNotesState.notes = (Array.isArray(data.notes) ? data.notes : []).slice().sort(byDateDesc);
   dashboardNotesState.queue = (Array.isArray(data.queue) ? data.queue : []).slice().sort(byDateDesc);
   dashboardNotesState.me = data.me || {};
+  dashboardNotesState.since = data.since || '';
+  dashboardNotesState.olderDate = data.olderDate || '';
   updateExportBtn();
   if (data.sqlError) console.error('loadDashboardNotes: FileMaker reported an SQL error building the note list');
   renderDashboardNotes();
+  renderDashboardOlder();
   endDashboardRefresh();
+}
+
+// ===== LOAD OLDER NOTES (12/16/26) =====
+// The dashboard now starts with the last 7 days. FileMaker sends since (the
+// first date shown) and olderDate (the newest date before that with a note, or
+// empty when there is nothing older). Load older notes asks for the notes before
+// since; FileMaker answers through appendDashboardNotes().
+let dashboardOlderTimer = null;
+
+function endDashboardOlder() {
+  clearTimeout(dashboardOlderTimer);
+  const btn = document.getElementById('dashboardNotesOlderBtn');
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = 'Load older notes';
+  }
+}
+
+function renderDashboardOlder() {
+  const hint = document.getElementById('dashboardNotesHint');
+  if (hint && dashboardNotesState.since) {
+    hint.textContent = `Showing notes since ${formatDisplayDate(dashboardNotesState.since)}, plus anything not yet completed. Search covers the notes shown.`;
+  }
+  const btn = document.getElementById('dashboardNotesOlderBtn');
+  if (!btn) return;
+  btn.hidden = !dashboardNotesState.olderDate;
+  if (btn.dataset.wired) return;
+  btn.dataset.wired = '1';
+  btn.addEventListener('click', () => {
+    if (btn.disabled || !dashboardNotesState.olderDate) return;
+    if (!window.FileMaker) {
+      console.log('FileMaker not available - would load notes older than', dashboardNotesState.since);
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Loading…';
+    clearTimeout(dashboardOlderTimer);
+    dashboardOlderTimer = setTimeout(endDashboardOlder, 30000);
+    window.FileMaker.PerformScript('Dashboard: Session Notes', JSON.stringify({
+      mode: 'older',
+      before: dashboardNotesState.since,
+      olderDate: dashboardNotesState.olderDate
+    }));
+  });
+}
+
+function appendDashboardNotes(payload) {
+  let data = payload;
+  if (typeof payload === 'string') {
+    try {
+      data = JSON.parse(payload);
+    } catch (e) {
+      console.error('appendDashboardNotes: failed to parse payload', e);
+      endDashboardOlder();
+      return;
+    }
+  }
+  data = data || {};
+  const have = new Set(dashboardNotesState.notes.map(n => n.id));
+  const added = (Array.isArray(data.notes) ? data.notes : []).filter(n => !have.has(n.id));
+  dashboardNotesState.notes = dashboardNotesState.notes.concat(added)
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  if (data.since) dashboardNotesState.since = data.since;
+  dashboardNotesState.olderDate = data.olderDate || '';
+  if (data.sqlError) console.error('appendDashboardNotes: FileMaker reported an SQL error');
+  renderDashboardNotes();
+  renderDashboardOlder();
+  endDashboardOlder();
 }
 
 // Older FileMaker scripts call loadDashboard() with a bare array of notes
@@ -3282,6 +3510,7 @@ window.clientStatusUpdated = clientStatusUpdated;
 window.reinstateLoaded = reinstateLoaded;
 window.reinstateDone = reinstateDone;
 window.loadDashboardNotes = loadDashboardNotes;
+window.appendDashboardNotes = appendDashboardNotes;
 
 // App version (MirrorSync::DatabaseVersion) in the header, so users can see
 // whether their copy - especially an offline iPad copy - is up to date.

@@ -134,6 +134,8 @@
             </svg>
             Client File Filing
           </button>
+          <!-- Client Check (12/3/26): admins on the server only, see updateExportBtn. Live since 12/3/26 via a patch; folded into source 12/17/26. -->
+          <button id="clientCheckBtn" type="button" class="hamburger-menu-item" style="display:none"> <svg class="icon" width="16" height="16" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"> <circle cx="6.5" cy="5" r="2.5" stroke="currentColor" stroke-width="1.5"></circle> <path d="M1.5 13.5C1.5 11.29 3.74 9.5 6.5 9.5C7.5 9.5 8.4 9.73 9.15 10.13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path> <path d="M10.5 12.5L12 14L14.5 11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path> </svg> Client Check </button>
           <!-- Reinstate Clients (11/4/26): admins on the server only, see updateExportBtn -->
           <button id="reinstateClientsBtn" type="button" class="hamburger-menu-item" data-page="reinstate" style="display:none">
             <svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -203,9 +205,13 @@
                   </div>
                   <input type="search" id="dashboardNoteSearch" class="dashboard-note-search" placeholder="Search client or interventionist" />
                 </div>
-                <div class="dashboard-notes-hint" id="dashboardNotesHint">Last 30 days, plus anything not yet completed.</div>
+                <div class="dashboard-notes-hint" id="dashboardNotesHint">Last 7 days, plus anything not yet completed.</div>
                 <div id="dashboardNotesList" class="notes-list">
                   <div class="empty-state"><p>Loading session notes…</p></div>
+                </div>
+                <!-- Load older notes (12/16/26): shown while FileMaker reports an olderDate -->
+                <div class="dashboard-notes-more">
+                  <button type="button" id="dashboardNotesOlderBtn" class="dashboard-refresh-btn" hidden>Load older notes</button>
                 </div>
               </div>
             </div>
@@ -409,6 +415,8 @@
             <div class="card-body">
               <div id="remindersList" class="reminders-list"></div>
               <div class="reminder-input-row">
+                <!-- 1.7.8: admins can address a reminder to one interventionist; hidden for everyone else -->
+                <select id="reminderFor" class="reminder-for-select" aria-label="Who the reminder is for" hidden></select>
                 <input type="text" id="reminderInput" class="reminder-input" placeholder="Add a reminder…" />
                 <button id="addReminderBtn" class="btn btn-add">
                   <svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -429,12 +437,32 @@
                   <path d="M10 2v4h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
                   <path d="M5 8H11M5 11H9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
                 </svg>
-                Interventionist Notes
+                Team Notes
               </h2>
             </div>
             <div class="card-body">
+              <p class="notes-hint">Everyone assigned to this child can see these.</p>
               <div class="form-group">
                 <textarea id="interventionistNotes" class="notes-textarea" placeholder="Word lists, sensory profiles, HELP, daycare teachers, data collection…" rows="8"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <!-- My Notes (1.7.8, 12/17/26): private to this interventionist, saved on their own ClientUser rows. Shown by renderMyNotes(). -->
+          <div class="card interventionist-card span-full" id="myNotesCard" hidden>
+            <div class="card-header">
+              <h2>
+                <svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="none" style="vertical-align:-2px;margin-right:6px">
+                  <rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" stroke-width="2"/>
+                  <path d="M5.5 7V5a2.5 2.5 0 015 0v2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+                My Notes
+              </h2>
+            </div>
+            <div class="card-body">
+              <p class="notes-hint">Only you can see these. Other interventionists on this child cannot; office admins can.</p>
+              <div class="form-group">
+                <textarea id="myNotes" class="notes-textarea" placeholder="Your own notes for this child…" rows="6"></textarea>
               </div>
             </div>
           </div>
@@ -687,6 +715,11 @@
               <label class="export-type-label">
                 <input type="radio" name="exportType" value="voidedNotesNew" />
                 Voided Notes Report (New Only)
+              </label>
+              <!-- Contractor Invoices (12/14/26 HS 128359): no dates; FileMaker sends notes not on an earlier contractor export -->
+              <label class="export-type-label">
+                <input type="radio" name="exportType" value="contractorInvoices" />
+                Contractor Invoices (New Only)
               </label>
             </div>
             <div class="export-date-group">
@@ -947,6 +980,209 @@ window.EIS_OFFLINE_SCRIPTS_INSTALLED = true;
   };
 })(window);
 
+</script>
+  <!-- 12/17/26 bc: the blocks below were added to the live HTML record by "Dev - Patch" scripts
+       (DOB entry 12/3, Sync banner 12/4, Signature banner 12/14) and are now part of source.
+       Do not run those patch scripts again: they would add a second copy. -->
+<script>/* 12/3/26 EIS: DOB editable when blank (hand-made or new client) + Client ID hint */(function(){var RX1=new RegExp('^([0-9]{1,2})[/.-]([0-9]{1,2})[/.-]([0-9]{2}|[0-9]{4})$'),RX2=new RegExp('^([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})$');function norm(v){v=String(v||'').trim();if(!v)return'';var m=v.match(RX1),y,mo,d;if(m){mo=+m[1];d=+m[2];y=+m[3];if(y<100)y+=2000}else{m=v.match(RX2);if(!m)return'';y=+m[1];mo=+m[2];d=+m[3]}var t=new Date(y,mo-1,d),n=new Date();if(t.getFullYear()!==y||t.getMonth()!==mo-1||t.getDate()!==d)return'';if(t>n||y<n.getFullYear()-10)return'';return mo+'/'+d+'/'+y}window.__eisDobNorm=norm;var last=null;function hintEl(){var h=document.getElementById('eisCidHint');if(h)return h;var c=document.getElementById('clientId');if(!c||!c.parentNode)return null;h=document.createElement('div');h.id='eisCidHint';h.style.cssText='font-size:12px;color:#6b7280;margin-top:4px;line-height:1.35';h.textContent='Enter the 9-digit Client ID from the referral if you have it. It lets the office link this child to the agency record automatically.';c.parentNode.appendChild(h);return h}function setState(el){var open=!el.readOnly;el.placeholder=open?'MM/DD/YYYY':'';if(!open)el.style.borderColor='';var h=hintEl();if(h)h.style.display=open?'':'none'}function wire(el){if(el.dataset.eisWired)return;el.dataset.eisWired='1';el.addEventListener('input',function(){if(el.readOnly)return;el.dataset.eisTyped='1';last=el.value;el.style.borderColor='';var b=document.getElementById('savebar');if(b)b.style.display=''});el.addEventListener('blur',function(){if(el.readOnly||el.dataset.eisTyped!=='1')return;var v=el.value.trim();if(!v){el.style.borderColor='';return}var n=norm(v);if(n){el.value=n;last=n;el.style.borderColor=''}else{el.style.borderColor='#ef4444'}})}function tick(){var el=document.getElementById('dob');if(!el)return;wire(el);if(last===null||el.value!==last){el.dataset.eisTyped='';el.readOnly=el.value.trim()!=='';last=el.value;setState(el)}else if(el.readOnly&&el.value.trim()===''){el.readOnly=false;setState(el)}}tick();setInterval(tick,400)})();</script>
+<!-- 12/4/26 bc: offline sync warnings on the Client screen. Inserted before the closing body tag of HTML record "Client" by script "Dev - Patch Client page: Sync Banner". Stored as HTML record syncBannerPatch.
+     Hidden until FileMaker calls setSyncStatus(json), which only "Sync Status: Send" does (offline files from 1.7.8 on). An older offline file never calls it, so this shows nothing there.
+     json = { lastSuccess: "YYYY-MM-DD HH:MM:SS" or "", running: true|false, staleHours: 48 } from the iPad's MirrorSync Client row.
+     Order: setup not finished > last sync interrupted > not synced for staleHours. -->
+<div id="eisSyncBanner" role="alert" hidden>
+  <div class="eis-sync-text"><strong id="eisSyncTitle"></strong> <span id="eisSyncMsg"></span></div>
+  <button type="button" id="eisSyncBtn">Sync Now</button>
+</div>
+<style>
+  #eisSyncBanner{position:sticky;top:0;z-index:9000;display:flex;align-items:center;gap:12px;padding:10px 16px;font-size:14px;line-height:1.4;border-bottom:1px solid rgba(0,0,0,.12);background:#fff4d6;color:#5c4400}
+  #eisSyncBanner[hidden]{display:none}
+  #eisSyncBanner.eis-sync-red{background:#fde2e1;color:#7a1712}
+  #eisSyncBanner .eis-sync-text{flex:1}
+  #eisSyncBtn{flex:none;padding:7px 14px;border:0;border-radius:6px;background:#0b6fa4;color:#fff;font-size:14px;font-weight:600;cursor:pointer}
+</style>
+<script>
+(function () {
+  function parseTs(s) {
+    s = String(s || '').trim();
+    var m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/);
+    if (m) return new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+    m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4}) (\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?/);
+    if (m) {
+      var h = +m[4];
+      if (m[7]) { var pm = /p/i.test(m[7]); if (h === 12) h = pm ? 12 : 0; else if (pm) h += 12; }
+      return new Date(+m[3], m[1] - 1, +m[2], h, +m[5], +(m[6] || 0));
+    }
+    return null;
+  }
+  function ago(d) {
+    var hours = (Date.now() - d.getTime()) / 36e5;
+    if (hours < 1) return 'less than an hour ago';
+    if (hours < 48) return Math.round(hours) + ' hour' + (Math.round(hours) === 1 ? '' : 's') + ' ago';
+    var days = Math.floor(hours / 24);
+    return days + ' days ago';
+  }
+  function show(red, title, msg) {
+    var b = document.getElementById('eisSyncBanner');
+    if (!b) return;
+    if (b.parentNode !== document.body || document.body.firstChild !== b) document.body.insertBefore(b, document.body.firstChild);
+    b.className = red ? 'eis-sync-red' : '';
+    document.getElementById('eisSyncTitle').textContent = title;
+    document.getElementById('eisSyncMsg').textContent = msg;
+    b.hidden = false;
+  }
+  function hide() {
+    var b = document.getElementById('eisSyncBanner');
+    if (b) b.hidden = true;
+  }
+  window.setSyncStatus = function (json) {
+    try {
+      var s = typeof json === 'string' ? JSON.parse(json) : (json || {});
+      var last = parseTs(s.lastSuccess);
+      var running = s.running === true || s.running === 1 || s.running === '1';
+      var staleHours = Number(s.staleHours) > 0 ? Number(s.staleHours) : 48;
+      if (!last) {
+        show(true, 'Setup isn\'t finished on this iPad.',
+          'The first sync never completed, so children and notes may be missing. Plug in, connect to Wi-Fi, tap Sync Now and stay in the app until it finishes.');
+      } else if (running) {
+        show(true, 'Your last sync didn\'t finish.',
+          'The last complete sync was ' + ago(last) + '. Notes saved since then may not have reached the office. Tap Sync Now and stay in the app until it finishes.');
+      } else if ((Date.now() - last.getTime()) / 36e5 >= staleHours) {
+        show(false, 'Last synced ' + ago(last) + '.',
+          'Tap Sync Now to send your notes and get any newly assigned children.');
+      } else {
+        hide();
+      }
+    } catch (e) {
+      hide();
+    }
+  };
+  document.addEventListener('click', function (e) {
+    if (!e.target || e.target.id !== 'eisSyncBtn') return;
+    hide();
+    if (window.FileMaker && typeof window.FileMaker.PerformScript === 'function') {
+      window.FileMaker.PerformScript('MirrorSync 6 (Session Notes)');
+    }
+  });
+})();
+</script>
+<!-- 12/14/26 bc (ticket 128351): missing caregiver signature alert on the dashboard. Inserted before the closing body tag of HTML record "Client" by script "Dev - Patch Client page: Signature Banner" (parameter = path of this file).
+     Exact mode: Dashboard: Get Data sends needsCaregiver (note ids, one per line) = held, not locked, EI signed, no caregiver signature. Online now, on iPads once their offline file has that script.
+     Fallback: an older offline file sends no needsCaregiver, so held notes from before today that are not locked are flagged as not finished, without saying why. -->
+<div id="eisSigBanner" role="status" hidden>
+  <div class="eis-sig-text"><strong id="eisSigTitle"></strong> <span id="eisSigMsg"></span></div>
+  <button type="button" id="eisSigBtn">Show Notes</button>
+</div>
+<style>
+  #eisSigBanner{display:flex;align-items:center;gap:12px;margin:0 0 16px;padding:12px 16px;border:1px solid #f5b5b1;border-left:5px solid #b3261e;border-radius:8px;background:#fde8e7;color:#7a1712;font-size:14px;line-height:1.4}
+  #eisSigBanner[hidden]{display:none}
+  #eisSigBanner .eis-sig-text{flex:1}
+  #eisSigBtn{flex:none;min-height:40px;padding:8px 14px;border:0;border-radius:6px;background:#b3261e;color:#fff;font-size:14px;font-weight:600;cursor:pointer}
+  .note-status.eis-sig-badge{background:#b3261e;color:#fff}
+  .eis-sig-hidden{display:none!important}
+</style>
+<script>
+(function () {
+  var exact = false;      // FileMaker told us which notes need a caregiver signature
+  var ids = {};           // note ids to flag
+  var only = false;       // Show Notes is on: list shows flagged notes only
+  var observer = null;
+  function el(id) { return document.getElementById(id); }
+  function today() {
+    var d = new Date();
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  function parse(p) {
+    if (typeof p !== 'string') return p || {};
+    try { return JSON.parse(p) || {}; } catch (e) { return {}; }
+  }
+  function isOpen(n) {
+    var s = String(n.status || '').trim().toLowerCase();
+    return s !== 'final' && s !== 'void';
+  }
+  function read(p) {
+    var notes = Array.isArray(p.notes) ? p.notes : [];
+    var listed = {};
+    ids = {};
+    exact = typeof p.needsCaregiver === 'string';
+    if (exact) p.needsCaregiver.split(/[\r\n]+/).forEach(function (id) { if (id.trim()) listed[id.trim()] = true; });
+    notes.forEach(function (n) {
+      if (!n || !n.id || !isOpen(n)) return;
+      if (exact ? listed[n.id] : (String(n.sessionStatus || '').trim() === 'H - Held' && String(n.date || '') && String(n.date) < today())) ids[n.id] = true;
+    });
+    if (!Object.keys(ids).length) only = false;
+  }
+  function noteId(card) {
+    var b = card.querySelector('.btn-note-action[data-id]');
+    return b ? b.getAttribute('data-id') : '';
+  }
+  function paint() {
+    var list = el('dashboardNotesList'), banner = el('eisSigBanner'), page = el('dashboardPage');
+    if (!list || !banner || !page) return;
+    if (banner.parentNode !== page) page.insertBefore(banner, page.firstChild);
+    var n = Object.keys(ids).length;
+    banner.hidden = !n;
+    if (n) {
+      el('eisSigTitle').textContent = exact
+        ? (n === 1 ? '1 held note still needs a caregiver signature.' : n + ' held notes still need a caregiver signature.')
+        : (n === 1 ? '1 held note from a past session isn\'t finished.' : n + ' held notes from past sessions aren\'t finished.');
+      el('eisSigMsg').textContent = exact
+        ? 'A note won\'t lock until the caregiver signs.'
+        : 'Open each one and check for a missing signature.';
+      el('eisSigBtn').textContent = only ? 'Show All' : (n === 1 ? 'Show Note' : 'Show Notes');
+    }
+    list.querySelectorAll('.dashboard-note-item').forEach(function (card) {
+      var flagged = ids[noteId(card)] === true;
+      var badge = card.querySelector('.note-status--draft');
+      if (flagged && badge) {
+        badge.textContent = exact ? 'Needs caregiver signature' : 'Held, not finished';
+        badge.classList.add('eis-sig-badge');
+      }
+      card.classList.toggle('eis-sig-hidden', only && !flagged);
+    });
+  }
+  function safe(fn) { try { fn(); } catch (e) { console.error('signature banner', e); } }
+  function install() {
+    var load = window.loadDashboardNotes;
+    if (typeof load === 'function' && !load.eisSig) {
+      var wrapped = function (payload) {
+        safe(function () { read(parse(payload)); });
+        var r = load.apply(this, arguments);
+        safe(paint);
+        return r;
+      };
+      wrapped.eisSig = true;
+      window.loadDashboardNotes = wrapped;
+    }
+    var list = el('dashboardNotesList');
+    // The page rebuilds the cards on every filter, search and Load older. Watches the list itself only, so painting a badge never re-triggers it.
+    if (list && !observer && window.MutationObserver) {
+      observer = new MutationObserver(function () { safe(paint); });
+      observer.observe(list, { childList: true });
+    }
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest('#eisSigBtn')) {
+      var next = !only;
+      // Flagged notes are all "Not completed" and may be hidden by the filter or search, so reset both.
+      var search = el('dashboardNoteSearch');
+      if (search && search.value) { search.value = ''; search.dispatchEvent(new Event('input', { bubbles: true })); }
+      var all = document.querySelector('.note-filter-btn[data-filter="all"]');
+      if (all) all.click();
+      only = next;
+      safe(paint);
+      var title = el('recentNotesTitle');
+      if (only && title && title.scrollIntoView) title.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (t.closest('.note-filter-btn') && only) {
+      only = false;
+      safe(paint);
+    }
+  });
+  install();
+  document.addEventListener('DOMContentLoaded', install);
+  window.addEventListener('load', install);
+})();
 </script>
   </body>
 </html>
